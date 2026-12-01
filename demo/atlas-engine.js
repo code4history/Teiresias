@@ -34,9 +34,25 @@ function loadAtlasRuntime() {
   return atlasModulePromise;
 }
 
+/**
+ * Loads the proj-wasm this module resolves, and starts it.
+ *
+ * `initializeProjWasmRuntime` starts the proj-wasm that Atlas resolves. That is this same copy
+ * when the bundler or the package manager gives both a single one, but not when Atlas is installed
+ * with a copy of its own (for example linked from a checkout next to this repository). So this
+ * copy is started here as well, with the call Atlas makes. proj-wasm remembers the start per copy,
+ * so with a single copy this adds nothing.
+ *
+ * It runs after `loadEngine()`, which decides where a browser loads the runtime files from.
+ */
 function loadProjWasm() {
   if (!projWasmPromise) {
-    projWasmPromise = import('proj-wasm');
+    projWasmPromise = (async () => {
+      await loadEngine();
+      const pw = await import('proj-wasm');
+      await pw.init({ workers: 1 });
+      return pw;
+    })();
   }
   return projWasmPromise;
 }
