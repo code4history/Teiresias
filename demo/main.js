@@ -520,7 +520,8 @@ export function initDemo(config = {}) {
       const viewScale = scene.getView()?.scale ?? 0;
       state.fixedMagnification = computeFixedMagnification(
         result.ranked,
-        viewScale * questionMetresPerUnit(),
+        // px per metre = (px per question-CRS unit) / (metres per question-CRS unit)
+        viewScale / questionMetresPerUnit(),
       );
       if (
         state.followTop1 ||
