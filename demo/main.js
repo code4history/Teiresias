@@ -4,27 +4,26 @@
  * Reuses `createScene` / `scene-kit.js` (crop frame, pan/zoom, GCPs, piecewise-affine warp)
  * from the Daedalus demo, projects panel ① via Atlas (`atlas-engine.js`), estimates and
  * ranks candidate CRSs via `estimateCrs`, and reprojects panel ② coastline pixels onto panel ①
- * for whichever ranked candidate row the user clicks in ③.
+ * using the 4-parameter similarity transform used for ranking.
  */
-import { estimateCrs } from '../src/index.ts';
 import * as defaultEngine from './atlas-engine.js';
 import {
+  clipSegmentToBoard,
+  computeFixedMagnification,
+  fitCandidateSimilarity,
   reprojectOverlayChain,
   runScene,
-  toGcpPairs,
 } from './estimate-scene.js';
 import { formatMeasure, formatRatio, formatUnit } from './format.js';
 import { PRESETS, findPreset } from './presets.js';
 import {
   RESIDUAL_NOISE_METRES,
-  arrowMagnification,
   drawArrow,
   drawPolylines,
   geojsonToPolylines,
 } from './scene-kit.js';
 import { createScene } from './scene.js';
 import {
-  BASE_GCPS,
   DAEDALUS_DEMO_URL,
   FRAME_DEFAULT,
   IMAGE_SIZE,
@@ -54,7 +53,7 @@ function versionsLine(versions) {
 }
 
 function collectLonLatsForProjector(coastline, viewLonLat, centerLonLat) {
-  const pts = [
+  return [
     ...geojsonToPolylines(coastline).flat(),
     ...PLACE_LABELS.map((l) => l.lonLat),
     ...PLACE_LABELS.map((l) => [l.lonLat[0], l.lonLat[1] + 0.5]),
@@ -64,7 +63,14 @@ function collectLonLatsForProjector(coastline, viewLonLat, centerLonLat) {
     [viewLonLat.east, viewLonLat.north],
     centerLonLat,
   ];
-  return pts;
+}
+
+function defaultSelectedCandidateId(ranked) {
+  if (!Array.isArray(ranked) || ranked.length === 0) return null;
+  const top1Question =
+    ranked.find((r) => r.rank === 1 && r.isQuestion) ??
+    ranked.find((r) => r.rank === 1 && r.isSameDefinition);
+  return top1Question?.id ?? ranked[0].id;
 }
 
 export function initDemo(config = {}) {
@@ -114,11 +120,13 @@ export function initDemo(config = {}) {
     geoLonLats: [],
     selectedCandidateId: null,
     followTop1: true,
+    fixedMagnification: 0,
     worldFileCache: new Map(),
     overlay: {
       candidateId: null,
       polylines: [],
       gcpPredicted: null,
+      rmsMetres: null,
       maxResidualMetres: 0,
       magnification: 0,
     },
@@ -185,6 +193,8 @@ export function initDemo(config = {}) {
     const gcps = scene?.getState().gcps ?? [];
     const k = ov.magnification;
     if (!(k > 0)) return;
+    const boardW = view.width ?? 0;
+    const boardH = view.height ?? 0;
     for (let i = 0; i < gcps.length; i += 1) {
       const predicted = ov.gcpPredicted[i];
       if (!predicted) continue;
@@ -192,12 +202,11 @@ export function initDemo(config = {}) {
       const dx = predicted[0] - gcp.geo[0];
       const dy = predicted[1] - gcp.geo[1];
       if (!(Math.hypot(dx, dy) * questionMetresPerUnit() >= RESIDUAL_NOISE_METRES)) continue;
-      drawArrow(
-        ctx,
-        view.toScreen(gcp.geo),
-        view.toScreen([gcp.geo[0] + k * dx, gcp.geo[1] + k * dy]),
-        { strokeStyle: COLOR.arrow, lineWidth: 2 },
-      );
+      const from = view.toScreen(gcp.geo);
+      const to = view.toScreen([gcp.geo[0] + k * dx, gcp.geo[1] + k * dy]);
+      const clipped = clipSegmentToBoard(from, to, boardW, boardH, 4);
+      if (!clipped) continue;
+      drawArrow(ctx, clipped[0], clipped[1], { strokeStyle: COLOR.arrow, lineWidth: 2 });
     }
   }
 
@@ -209,7 +218,8 @@ export function initDemo(config = {}) {
     unproject: (pt) => projector.unproject(pt),
     coastline,
     onChange: () => {
-      if (!state.applyingPreset) leavePreset();
+      if (state.applyingPreset) return;
+      leavePreset();
       if (state.ready) void scheduleRecalc();
     },
     drawOverlay,
@@ -231,23 +241,51 @@ export function initDemo(config = {}) {
     if (!node) return;
     const result = state.result;
     if (!result || result.ranked.length === 0) {
-      setText(node, '');
+      clear(node);
       node.classList.remove('teiresias-discrimination-collapsed');
       return;
     }
     const d = result.discrimination;
     const top1 = result.ranked[0];
+    clear(node);
     if (d.ratio === null || d.against === null) {
-      setText(node, `識別力: —（1 位 ${top1.id} / 比べた相手なし）`);
-      node.classList.remove('teiresias-discrimination-collapsed');
+      node.appendChild(
+        make(
+          'span',
+          'teiresias-discrimination-main',
+          `識別力: —（1 位 ${top1.id} / 比べた相手なし）`,
+        ),
+      );
+      if (d.collapsed) {
+        node.appendChild(
+          make(
+            'span',
+            'teiresias-discrimination-note',
+            `GCP の誤差（1 位の RMS ${formatMeasure(top1.rmsMeters)} m）が、候補どうしの差より大きい`,
+          ),
+        );
+      }
+      node.classList.toggle('teiresias-discrimination-collapsed', Boolean(d.collapsed));
       return;
     }
-    const ratioText = formatRatio(d.ratio);
+    const ratioBadge = Number.isFinite(d.ratio) ? `${formatRatio(d.ratio)}×` : '∞';
     const prefix = d.collapsed ? '識別力 潰れている' : '識別力';
-    setText(
-      node,
-      `${prefix}: ${ratioText}×（相手 ${d.against} ${formatMeasure(d.top2Rms)} m / 1 位 ${formatMeasure(d.top1Rms)} m）`,
+    node.appendChild(
+      make(
+        'span',
+        'teiresias-discrimination-main',
+        `${prefix}: ${ratioBadge}（相手 ${d.against} ${formatMeasure(d.top2Rms)} m / 1 位 ${formatMeasure(d.top1Rms)} m）`,
+      ),
     );
+    if (d.collapsed) {
+      node.appendChild(
+        make(
+          'span',
+          'teiresias-discrimination-note',
+          `GCP の誤差（1 位の RMS ${formatMeasure(d.top1Rms)} m）が、候補どうしの差より大きい`,
+        ),
+      );
+    }
     node.classList.toggle('teiresias-discrimination-collapsed', Boolean(d.collapsed));
   }
 
@@ -260,6 +298,7 @@ export function initDemo(config = {}) {
     }
     setText(el.resultCount, `候補 ${state.candidates.length} 件`);
 
+    const defaultId = defaultSelectedCandidateId(result.ranked);
     for (const row of result.ranked) {
       const tr = make('tr');
       tr.dataset.crsId = row.id;
@@ -287,7 +326,7 @@ export function initDemo(config = {}) {
       tr.appendChild(starTd);
 
       tr.addEventListener('click', () => {
-        state.followTop1 = row.rank === 1 && row.id === result.ranked[0]?.id;
+        state.followTop1 = row.id === defaultId;
         state.selectedCandidateId = row.id;
         void scheduleOverlaySelection();
       });
@@ -313,11 +352,15 @@ export function initDemo(config = {}) {
       setText(el.overlayLegend, '灰＝出題 CRS の元地図');
       return;
     }
-    const arrowText =
-      state.overlay.magnification > 0 ? ` 矢印＝残差 ×${state.overlay.magnification}` : '';
+    const ov = state.overlay;
+    const residualText =
+      ov.rmsMetres !== null && ov.rmsMetres !== undefined
+        ? ` GCP でのずれ 最大 ${formatMeasure(ov.maxResidualMetres)} m・RMS ${formatMeasure(ov.rmsMetres)} m`
+        : '';
+    const arrowText = ov.magnification > 0 ? `（矢印 ×${ov.magnification}）` : '';
     setText(
       el.overlayLegend,
-      `灰＝元地図（${state.questionCrsId}） 赤＝候補（${sel}）${arrowText}`,
+      `灰＝元地図（${state.questionCrsId}） 赤＝候補（${sel}）${residualText}${arrowText}`,
     );
   }
 
@@ -330,28 +373,22 @@ export function initDemo(config = {}) {
 
   // ---- calculation & reprojection ------------------------------------------
 
-  async function worldFileForCandidate(candidateId, gcpPairs) {
+  async function similarityFitForCandidate(candidateId, effectivePixels) {
     if (state.worldFileCache.has(candidateId)) {
       return state.worldFileCache.get(candidateId);
     }
     const row = candidateById(candidateId);
     if (!row || !state.transformer) return null;
 
-    if (
-      state.result?.ranked?.[0]?.id === candidateId &&
-      state.result?.selected?.worldFile
-    ) {
-      state.worldFileCache.set(candidateId, state.result.selected.worldFile);
-      return state.result.selected.worldFile;
-    }
-
-    const single = await estimateCrs(gcpPairs, [row], {
+    const fit = await fitCandidateSimilarity({
+      effectivePixels,
+      geoLonLats: state.geoLonLats,
+      candidateId,
       transformer: state.transformer,
       chirality: state.chirality,
     });
-    const wf = single?.selected?.worldFile ?? null;
-    if (wf) state.worldFileCache.set(candidateId, wf);
-    return wf;
+    if (fit) state.worldFileCache.set(candidateId, fit);
+    return fit;
   }
 
   async function updateSelectedOverlay(mySeq) {
@@ -363,6 +400,7 @@ export function initDemo(config = {}) {
         candidateId: null,
         polylines: [],
         gcpPredicted: null,
+        rmsMetres: null,
         maxResidualMetres: 0,
         magnification: 0,
       };
@@ -371,15 +409,16 @@ export function initDemo(config = {}) {
       return;
     }
 
-    const gcpPairs = toGcpPairs(state.result.effectivePixels, state.geoLonLats);
-    const wf = await worldFileForCandidate(selId, gcpPairs);
+    const simFit = await similarityFitForCandidate(selId, state.result.effectivePixels);
     if (mySeq !== state.seq) return;
+    const wf = simFit?.worldFile ?? null;
 
     if (!wf) {
       state.overlay = {
         candidateId: selId,
         polylines: [],
         gcpPredicted: null,
+        rmsMetres: null,
         maxResidualMetres: 0,
         magnification: 0,
       };
@@ -406,28 +445,16 @@ export function initDemo(config = {}) {
     });
     if (mySeq !== state.seq) return;
 
-    let maxResidualMetres = 0;
-    const qMpu = questionMetresPerUnit();
-    if (reprojected.gcpGeo) {
-      for (let i = 0; i < sceneState.gcps.length; i += 1) {
-        const pred = reprojected.gcpGeo[i];
-        const actual = sceneState.gcps[i].geo;
-        if (!pred) continue;
-        const dist = Math.hypot(pred[0] - actual[0], pred[1] - actual[1]) * qMpu;
-        if (dist > maxResidualMetres) maxResidualMetres = dist;
-      }
-    }
-
-    const viewScale = scene.getView()?.scale ?? 0;
+    const maxResidualMetres = simFit.maxResidualMetres;
+    const rmsMetres = simFit.rmsMeters;
     const magnification =
-      maxResidualMetres >= OVERLAY_ARROW_NOISE_METRES
-        ? arrowMagnification(maxResidualMetres, viewScale * qMpu) || 1
-        : 0;
+      maxResidualMetres >= OVERLAY_ARROW_NOISE_METRES ? state.fixedMagnification || 1 : 0;
 
     state.overlay = {
       candidateId: selId,
       polylines: reprojected.polylines,
       gcpPredicted: reprojected.gcpGeo,
+      rmsMetres,
       maxResidualMetres,
       magnification,
     };
@@ -490,12 +517,17 @@ export function initDemo(config = {}) {
       if (mySeq !== state.seq) return;
 
       state.result = result;
+      const viewScale = scene.getView()?.scale ?? 0;
+      state.fixedMagnification = computeFixedMagnification(
+        result.ranked,
+        viewScale * questionMetresPerUnit(),
+      );
       if (
         state.followTop1 ||
         !state.selectedCandidateId ||
         !result.ranked.some((r) => r.id === state.selectedCandidateId)
       ) {
-        state.selectedCandidateId = result.ranked[0]?.id ?? null;
+        state.selectedCandidateId = defaultSelectedCandidateId(result.ranked);
       }
 
       renderDiscrimination();
@@ -744,7 +776,7 @@ export function initDemo(config = {}) {
     getRecalcCount: () => state.recalcCount,
     applyPreset: schedulePreset,
     selectCandidate: (id) => {
-      state.followTop1 = false;
+      state.followTop1 = id === defaultSelectedCandidateId(state.result?.ranked);
       state.selectedCandidateId = id;
       return scheduleOverlaySelection();
     },
@@ -762,6 +794,7 @@ export function initDemo(config = {}) {
         overlay: {
           candidateId: state.overlay.candidateId,
           polylineCount: state.overlay.polylines.length,
+          rmsMetres: state.overlay.rmsMetres,
           maxResidualMetres: state.overlay.maxResidualMetres,
           magnification: state.overlay.magnification,
         },

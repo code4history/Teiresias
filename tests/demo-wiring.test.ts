@@ -313,12 +313,14 @@ describe('デモの DOM 結線（jsdom / stub engine 注入）', () => {
       `候補 ${demo.getState().candidateCount} 件`,
     );
 
-    // 1 位と同定義の EPSG:2448・EPSG:6674 が同着 1 位 + ★
+    // 1 位と同定義の EPSG:2448・EPSG:6674 が同着 1 位 + ★。出題 CRS 本人（EPSG:6674）が選ばれる
     expect(rows[0].cells[0].textContent).toContain('1');
     expect(rows[0].cells[0].textContent).toContain('同着');
-    expect(rows[0].classList.contains('teiresias-selected-row')).toBe(true);
+    expect(rows[0].classList.contains('teiresias-selected-row')).toBe(false);
     expect(rows[0].cells[4].textContent).toBe('★');
     expect(rows[1].cells[0].textContent).toContain('1');
+    expect(rows[1].cells[1].textContent).toBe('EPSG:6674');
+    expect(rows[1].classList.contains('teiresias-selected-row')).toBe(true);
     expect(rows[1].cells[4].textContent).toBe('★');
     // 3 番目の行は競争順位 3 で ★ なし
     expect(rows[2].cells[0].textContent?.trim()).toBe('3');
@@ -346,10 +348,22 @@ describe('デモの DOM 結線（jsdom / stub engine 注入）', () => {
 
     expect(demo.getState().selectedCandidateId).toBe('EPSG:3832');
     expect(targetRow.classList.contains('teiresias-selected-row')).toBe(true);
-    expect(document.getElementById('overlay-legend')?.textContent).toContain('赤＝候補（EPSG:3832）');
+    const legend1 = document.getElementById('overlay-legend')?.textContent ?? '';
+    expect(legend1).toContain('赤＝候補（EPSG:3832）');
+    expect(legend1).toContain('GCP でのずれ 最大');
+    expect(legend1).toContain('RMS ');
+    const magFor3832 = demo.getState().overlay.magnification;
+    expect(magFor3832).toBeGreaterThan(0);
+    expect(legend1).toContain(`矢印 ×${magFor3832}`);
     expect(engine.unprojectBatch.mock.calls.length).toBeGreaterThan(unprojBefore);
     expect(engine.projectBatch.mock.calls.length).toBeGreaterThan(projBefore);
     expect(demo.getState().overlay.polylineCount).toBeGreaterThan(0);
+
+    // 別の下位候補へ切り替えても矢印倍率は変わらない
+    const row30166 = document.querySelector('#ranked-body tr[data-crs-id="EPSG:30166"]') as HTMLTableRowElement;
+    row30166.click();
+    await demo.whenSettled();
+    expect(demo.getState().overlay.magnification).toBe(magFor3832);
   });
 
   it('出題の CRS 選択欄が必須 3 件を含み、切替で再計算される', async () => {
@@ -386,10 +400,11 @@ describe('デモの DOM 結線（jsdom / stub engine 注入）', () => {
     const chirality = document.getElementById('chirality') as HTMLInputElement;
     const disc = document.getElementById('discrimination') as HTMLElement;
 
-    // 初期状態（yUp: false, normalize）は識別できている
+    // 初期状態（yUp: false, normalize）は識別できている（1 位 RMS < 1e-6 m なので ∞）
     expect(disc.classList.contains('teiresias-discrimination-collapsed')).toBe(false);
+    expect(disc.textContent).toContain('識別力: ∞');
 
-    // 正規化を外す（y-down のまま direct-only）→ 反射で潰れる
+    // 正規化を外す（y-down のまま direct-only）→ 反射で潰れ、事実の 1 行が添えられる
     chirality.checked = false;
     chirality.dispatchEvent(new Event('change'));
     await demo.whenSettled();
@@ -398,6 +413,8 @@ describe('デモの DOM 結線（jsdom / stub engine 注入）', () => {
     expect(demo.getState().result.discrimination.collapsed).toBe(true);
     expect(disc.classList.contains('teiresias-discrimination-collapsed')).toBe(true);
     expect(disc.textContent).toContain('識別力 潰れている');
+    expect(disc.textContent).toContain('GCP の誤差（1 位の RMS');
+    expect(disc.textContent).toContain('が、候補どうしの差より大きい');
 
     // 画素の y を上向きで渡す（yUp: true, direct-only）→ 反射が消えて回復
     yUp.checked = true;
@@ -465,6 +482,26 @@ describe('デモの DOM 結線（jsdom / stub engine 注入）', () => {
 
     expect(formatMeasure(1234.56)).toBe('1,234.56');
     expect(formatMeasure(0.5312)).toBe('0.531');
+  });
+
+  it('起動・プリセット切替・出題 CRS 切替のそれぞれで計算が 1 回だけ走る', async () => {
+    const engine = makeStubEngine();
+    const demo = initDemo({ engine });
+    await demo.whenSettled();
+    expect(demo.getRecalcCount()).toBe(1);
+
+    const beforePreset = demo.getRecalcCount();
+    const tokyoBtn = document.querySelector('#preset-bar button[data-preset="tokyo"]') as HTMLButtonElement;
+    tokyoBtn.click();
+    await demo.whenSettled();
+    expect(demo.getRecalcCount() - beforePreset).toBe(1);
+
+    const beforeQuestion = demo.getRecalcCount();
+    const qSelect = document.getElementById('question-crs') as HTMLSelectElement;
+    qSelect.value = 'EPSG:6674';
+    qSelect.dispatchEvent(new Event('change'));
+    await demo.whenSettled();
+    expect(demo.getRecalcCount() - beforeQuestion).toBe(1);
   });
 });
 

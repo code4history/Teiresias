@@ -201,10 +201,20 @@
   background: #f4f7fb;
   border-radius: 4px;
   padding: 4px 8px;
+  flex: none;
+}
+
+.teiresias-discrimination-main,
+.teiresias-discrimination-note {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex: none;
+}
+
+.teiresias-discrimination-note {
+  font-weight: 400;
+  margin-top: 2px;
 }
 
 .teiresias-discrimination-collapsed {

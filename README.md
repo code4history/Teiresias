@@ -355,25 +355,27 @@ The page shares the interactive coastline-map workflow with the Daedalus demo ac
 - **Panel ① (Source map & overlay)**: projects the coastline (Natural Earth 1:10m land) in the
   selected question CRS (`出題の CRS`) using Atlas / proj-wasm, with a draggable and rotatable blue
   crop frame plus the red overlaid coastlines and residual arrows for the candidate chosen in ③.
+  The red overlay uses the same 4-parameter similarity transform used for ranking, so the picture shows
+  the same model whose RMS appears in the table.
 - **Panel ② (Cropped map & GCPs)**: displays the upright cropped map with interactive GCPs
-  (click to add, drag to warp piecewise-affinely, right-click or `Delete` to remove) and a shear
-  slider (`シアー`).
+  (click to add, drag to warp piecewise-affinely, right-click or `Delete` to remove).
 - **Panel ③ (Candidate ranking)**: shows the one-line discrimination ratio (`rms[compared] / rms[1st]`),
   the ranking table (`順位`, `ID`, `RMS (m)`, `単位`, `出題` with `同着` badges on tied ranks and `★`
   on candidates matching the question CRS definition), and a relative link to the Daedalus world-file
   demo (`../../Daedalus/demo/worldfile-fit.html`). Clicking any row reprojects the cropped coastlines
-  through `pixel -> candidate world file -> Atlas lon/lat -> question CRS` so you can compare lower-ranked
-  misalignments against rank 1.
+  through `pixel -> candidate similarity world file -> Atlas lon/lat -> question CRS` so you can compare
+  lower-ranked misalignments against rank 1.
 
 The header provides four **presets** and a candidate collection selector (`catalog-custom`, `catalog`,
-`zones`), alongside controls for `画素の y を上向きで渡す` and `反射を吸収（正規化）`:
+`zones`), and the control bar provides `出題の CRS`, the shear slider (`シアー`), `画素の y を上向きで渡す`,
+and `反射を吸収（正規化）`:
 
 | preset | question CRS & toggle setup | what it demonstrates |
 |---|---|---|
 | `京都（VI 系）` | `EPSG:6674`, `normalize` | VI-series equivalent group ties at rank 1 (`★`, metre) with high discrimination |
 | `東京（IX 系）` | `EPSG:6677`, `normalize` | IX-series group ranks 1st (`★`) over Kanto |
 | `戦前の市街図（B 帯・yard）` | `UTJCP:ZONE-B`, `normalize` | Historical grid zone B wins rank 1 (`★`) in `yard` |
-| `y 反転・正規化なし` | `EPSG:6674`, `direct-only` | Reflection collapses discrimination (`~1.00×`) and drops VI-series out of rank 1 |
+| `正規化なし（画素の y は下向き）` | `EPSG:6674`, `direct-only` | Reflection collapses discrimination (`~1.00×`) and drops VI-series out of rank 1 |
 
 Because proj-wasm loads a Worker and a WASM binary, **it does not work over `file://`** (serve it over HTTP).
 

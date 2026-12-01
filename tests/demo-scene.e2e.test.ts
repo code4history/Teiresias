@@ -21,7 +21,13 @@ import {
 } from '../demo/atlas-engine.js';
 import {
   COLLAPSE_THRESHOLD,
+  EXACT_RMS_EPSILON_METRES,
+  clipSegmentToBoard,
+  computeFixedMagnification,
   discriminationOf,
+  fitCandidateSimilarity,
+  fitSimilarity,
+  fitSimilarityWithChirality,
   reprojectOverlayChain,
   runScene,
 } from '../demo/estimate-scene.js';
@@ -33,6 +39,7 @@ import {
   geojsonToPolylines,
   invertAffine,
   makeWarp,
+  worldFileToAffine,
 } from '../demo/scene-kit.js';
 import { createScene } from '../demo/scene.js';
 import {
@@ -105,6 +112,7 @@ async function runForScene(options: {
   mode?: string;
   yUp?: boolean;
   chirality?: 'normalize' | 'direct-only';
+  shearDeg?: number;
   distortFirstGcp?: boolean;
 }) {
   const ctx = await contextFor(options.questionCrsId, options.mode ?? 'catalog-custom');
@@ -120,7 +128,7 @@ async function runForScene(options: {
       width: FRAME_DEFAULT.widthMetres / mpu,
       height: FRAME_DEFAULT.heightMetres / mpu,
       rotation: (FRAME_DEFAULT.rotationDeg * Math.PI) / 180,
-      shear: 0,
+      shear: ((options.shearDeg ?? 0) * Math.PI) / 180,
     },
   });
   scene.setGcps([...BASE_GCPS]);
@@ -143,7 +151,7 @@ async function runForScene(options: {
     transformer: ctx.transformer,
     questionCrsId: options.questionCrsId,
   });
-  return { ctx, scene, result };
+  return { ctx, scene, result, geoLonLats };
 }
 
 describe('枠・区分的アフィン・数値フォーマットの単体動作', () => {
@@ -293,17 +301,18 @@ describe('実 Atlas engine での推定順位と 3 段階再投影', () => {
     // 下位候補 EPSG:3832 では 100 m 以上のずれが出る
     const lowId = 'EPSG:3832';
     const lowRow = ctx.candidates.find((c) => c.id === lowId)!;
-    const { estimateCrs } = await import('../src/index.js');
     const geoLonLats = await unprojectBatch(ctx.qRow, st.gcps.map((g: { geo: [number, number] }) => g.geo));
-    const single = await estimateCrs(
-      gcpPixels.map((pixel: [number, number], i: number) => ({ pixel, geo: geoLonLats![i] })),
-      [lowRow] as never,
-      { transformer: ctx.transformer, chirality: 'normalize' },
-    );
+    const lowSim = await fitCandidateSimilarity({
+      effectivePixels: result.effectivePixels,
+      geoLonLats: geoLonLats!,
+      candidateId: lowId,
+      transformer: ctx.transformer,
+      chirality: 'normalize',
+    });
     const lowChain = await reprojectOverlayChain({
       pixelPolylines: clipLines,
       gcpPixels,
-      candidateWorldFile: single.selected!.worldFile,
+      candidateWorldFile: lowSim!.worldFile,
       candidateRow: lowRow,
       questionRow: ctx.qRow,
       yUp: false,
@@ -362,5 +371,140 @@ describe('discriminationOf の境界', () => {
     });
     expect(discriminationOf([{ rmsMeters: 1 }, { rmsMeters: COLLAPSE_THRESHOLD - 1e-6 }]).collapsed).toBe(true);
     expect(discriminationOf([{ rmsMeters: 1 }, { rmsMeters: COLLAPSE_THRESHOLD + 1e-6 }]).collapsed).toBe(false);
+  });
+});
+
+describe('赤線の相似モデルと表の RMS の一致（実 Atlas engine）', () => {
+  it('正規化あり・正規化なし・シアー 5° の各場面で、全行の赤線相似の GCP 残差 RMS が表の rmsMeters と一致する', async () => {
+    const scenarios = [
+      { label: '正規化あり', chirality: 'normalize' as const, shearDeg: 0 },
+      { label: '正規化なし', chirality: 'direct-only' as const, shearDeg: 0 },
+      { label: 'シアー 5°', chirality: 'normalize' as const, shearDeg: 5 },
+    ];
+
+    for (const scenario of scenarios) {
+      const { ctx, scene, result, geoLonLats } = await runForScene({
+        questionCrsId: 'EPSG:6674',
+        chirality: scenario.chirality,
+        shearDeg: scenario.shearDeg,
+      });
+      const st = scene.getState();
+
+      for (const row of result.ranked) {
+        const sim = await fitCandidateSimilarity({
+          effectivePixels: result.effectivePixels,
+          geoLonLats,
+          candidateId: row.id,
+          transformer: ctx.transformer,
+          chirality: scenario.chirality,
+        });
+        expect(sim, `${scenario.label} / ${row.id}`).not.toBeNull();
+
+        // 赤線と同じ相似モデルから求めた候補座標での GCP 残差 RMS が表の rmsMeters と一致（相対 1e-6 以内）
+        const transformed = await ctx.transformer(row.id, geoLonLats, {
+          kind: 'lonlat_deg',
+          axisOrder: 'lon-lat',
+        });
+        const mpu = row.unit?.metresPerUnit ?? 1;
+        const pts = (Array.isArray(transformed) ? transformed : transformed.points) as Array<[number, number]>;
+        const toCand = worldFileToAffine(sim!.worldFile);
+        let sseMetres = 0;
+        for (let i = 0; i < st.gcps.length; i += 1) {
+          const pred = applyAffine(toCand, result.effectivePixels[i]);
+          const dx = (pred[0] - pts[i][0]) * mpu;
+          const dy = (pred[1] - pts[i][1]) * mpu;
+          sseMetres += dx * dx + dy * dy;
+        }
+        const simRmsMetres = Math.sqrt(sseMetres / st.gcps.length);
+        const relDiff = Math.abs(simRmsMetres - row.rmsMeters) / Math.max(row.rmsMeters, 1e-12);
+        expect(relDiff, `${scenario.label} / ${row.id}`).toBeLessThan(1e-6);
+      }
+
+      // 出題 CRS 本人に対する 3 段階再投影（pixel -> candidate worldFile -> lon/lat -> question CRS）でも一致する
+      const questionRow = result.ranked.find((r) => r.isQuestion)!;
+      const qSim = await fitCandidateSimilarity({
+        effectivePixels: result.effectivePixels,
+        geoLonLats,
+        candidateId: questionRow.id,
+        transformer: ctx.transformer,
+        chirality: scenario.chirality,
+      });
+      const qChain = await reprojectOverlayChain({
+        pixelPolylines: [],
+        gcpPixels: st.gcps.map((g: { p: [number, number] }) => g.p),
+        candidateWorldFile: qSim!.worldFile,
+        candidateRow: ctx.qRow,
+        questionRow: ctx.qRow,
+        yUp: false,
+        unprojectBatch,
+        projectBatch,
+      });
+      const qRms = Math.sqrt(
+        qChain.gcpGeo!.reduce(
+          (acc: number, pt: [number, number], i: number) =>
+            acc + (pt[0] - st.gcps[i].geo[0]) ** 2 + (pt[1] - st.gcps[i].geo[1]) ** 2,
+          0,
+        ) / st.gcps.length,
+      );
+      expect(Math.abs(qRms - questionRow.rmsMeters), `${scenario.label} / reprojectOverlayChain`).toBeLessThanOrEqual(
+        Math.max(1e-6, questionRow.rmsMeters * 1e-6),
+      );
+    }
+  });
+});
+
+describe('相似当てはめ・倍率固定・矢印クリップの単体動作', () => {
+  it('fitSimilarityWithChirality は direct-only で反転を吸収せず、normalize で反転を吸収する', () => {
+    const pairs = [
+      { pixel: [0, 0], geo: [1000, 2000] },
+      { pixel: [200, 0], geo: [3000, 2000] },
+      { pixel: [200, 100], geo: [3000, 1000] },
+      { pixel: [0, 100], geo: [1000, 1000] },
+    ];
+    const direct = fitSimilarityWithChirality(pairs, 'direct-only')!;
+    expect(direct.rmsMeters).toBeGreaterThan(100);
+
+    const normalized = fitSimilarityWithChirality(pairs, 'normalize')!;
+    expect(normalized.rmsMeters).toBeLessThan(1e-9);
+    expect(normalized.worldFile.yScale).toBeCloseTo(-10, 9);
+  });
+
+  it('fitSimilarity は点数が 2 未満または同一点のとき null を返す', () => {
+    expect(fitSimilarity([{ pixel: [0, 0], geo: [0, 0] }])).toBeNull();
+    expect(
+      fitSimilarity([
+        { pixel: [10, 10], geo: [0, 0] },
+        { pixel: [10, 10], geo: [100, 100] },
+      ]),
+    ).toBeNull();
+  });
+
+  it('computeFixedMagnification は 1 位以外の最大残差が 60 px になる倍率を返し、最小 1 に丸める', () => {
+    const ranked = [
+      { rank: 1, rmsMeters: 0 },
+      { rank: 2, rmsMeters: 10 },
+      { rank: 3, rmsMeters: 300 },
+    ];
+    expect(computeFixedMagnification(ranked, 0.002)).toBe(100);
+    expect(computeFixedMagnification([{ rank: 1, rmsMeters: 50000 }], 0.002)).toBe(1);
+    expect(computeFixedMagnification([{ rank: 1, rmsMeters: 0 }], 0.002)).toBe(0);
+  });
+
+  it('clipSegmentToBoard は板からはみ出す矢印を板の端で止める', () => {
+    const clipped = clipSegmentToBoard([100, 100], [1000, 100], 500, 400, 4);
+    expect(clipped).toEqual([
+      [100, 100],
+      [496, 100],
+    ]);
+    expect(clipSegmentToBoard([600, 100], [800, 100], 500, 400, 4)).toBeNull();
+  });
+
+  it('1 位の RMS が 1e-6 m 未満のとき discriminationOf は ratio = Infinity を返す', () => {
+    expect(
+      discriminationOf([
+        { rmsMeters: EXACT_RMS_EPSILON_METRES * 0.5 },
+        { rmsMeters: 0.5 },
+      ]),
+    ).toMatchObject({ ratio: Infinity, collapsed: false });
   });
 });

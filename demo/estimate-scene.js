@@ -2,17 +2,27 @@
  * Pure calculation layer for the Teiresias demo.
  *
  * Calls `estimateCrs` from `src/index.ts`, computes tie indicators and discrimination,
+ * fits the 4-parameter similarity transform used for ranking (matching Daedalus/Teiresias),
  * and reprojects panel ② coastline pixels onto panel ① via:
- *   panel ② pixel -> candidate world file -> candidate CRS coords -> Atlas inverse lon/lat -> question CRS coords.
+ *   panel ② pixel -> candidate similarity world file -> candidate CRS coords -> Atlas inverse lon/lat -> question CRS coords.
  */
 import { estimateCrs } from '../src/index.ts';
 import { applyAffine, worldFileFlipY, worldFileToAffine } from './scene-kit.js';
 
 /** Display threshold below which candidate discrimination is considered collapsed. */
-export const COLLAPSE_THRESHOLD = 1.01;
+export const COLLAPSE_THRESHOLD = 1.5;
 
-/** Matches Teiresias's `TIE_EPSILON_FACTOR` in `src/estimate-crs.ts`. */
-const TIE_EPSILON_FACTOR = 1024;
+/** Top-1 RMS below this (metres) is treated as exact match (ratio = Infinity). */
+export const EXACT_RMS_EPSILON_METRES = 1e-6;
+
+/** Target screen length (px) for the longest residual arrow among non-top-1 candidates. */
+export const ARROW_FIXED_TARGET_PX = 60;
+
+/** Residuals smaller than this (metres) do not trigger arrow magnification. */
+const ARROW_NOISE_METRES = 1e-6;
+
+/** Matches `TIE_EPSILON_FACTOR` (64) in `src/estimate-crs.ts`. */
+const TIE_EPSILON_FACTOR = 64;
 
 export function areScoresTied(a, b) {
   if (a === null && b === null) return true;
@@ -82,7 +92,7 @@ export function discriminationOf(ranked, proj4ById) {
   }
 
   const top2Rms = compared.rmsMeters;
-  const ratio = top1Rms === 0 ? Infinity : top2Rms / top1Rms;
+  const ratio = top1Rms < EXACT_RMS_EPSILON_METRES ? Infinity : top2Rms / top1Rms;
   return {
     ratio,
     top1Rms,
@@ -90,6 +100,272 @@ export function discriminationOf(ranked, proj4ById) {
     collapsed: ratio < COLLAPSE_THRESHOLD,
     against: identityOf(compared) ?? null,
   };
+}
+
+/**
+ * Fits a 4-parameter Helmert similarity transform (`pixel -> geo metres`) using the exact
+ * closed-form least squares formula from Daedalus `src/fitting/similarity.ts`.
+ */
+export function fitSimilarity(gcps) {
+  const n = gcps?.length ?? 0;
+  if (n < 2) return null;
+
+  let sumU = 0;
+  let sumV = 0;
+  let sumX = 0;
+  let sumY = 0;
+  let sumGeoSq = 0;
+  for (let i = 0; i < n; i += 1) {
+    const { pixel, geo } = gcps[i];
+    if (
+      !Number.isFinite(pixel[0]) ||
+      !Number.isFinite(pixel[1]) ||
+      !Number.isFinite(geo[0]) ||
+      !Number.isFinite(geo[1])
+    ) {
+      return null;
+    }
+    sumU += pixel[0];
+    sumV += pixel[1];
+    sumX += geo[0];
+    sumY += geo[1];
+    sumGeoSq += geo[0] * geo[0] + geo[1] * geo[1];
+  }
+
+  const uBar = sumU / n;
+  const vBar = sumV / n;
+  const xBar = sumX / n;
+  const yBar = sumY / n;
+
+  let D = 0;
+  let sumUPrimeXPrime = 0;
+  let sumVPrimeYPrime = 0;
+  let sumUPrimeYPrime = 0;
+  let sumVPrimeXPrime = 0;
+  for (let i = 0; i < n; i += 1) {
+    const { pixel, geo } = gcps[i];
+    const uPrime = pixel[0] - uBar;
+    const vPrime = pixel[1] - vBar;
+    const xPrime = geo[0] - xBar;
+    const yPrime = geo[1] - yBar;
+    D += uPrime * uPrime + vPrime * vPrime;
+    sumUPrimeXPrime += uPrime * xPrime;
+    sumVPrimeYPrime += vPrime * yPrime;
+    sumUPrimeYPrime += uPrime * yPrime;
+    sumVPrimeXPrime += vPrime * xPrime;
+  }
+
+  if (!(D > 0) || !Number.isFinite(D)) return null;
+
+  const a = (sumUPrimeXPrime + sumVPrimeYPrime) / D;
+  const b = (sumUPrimeYPrime - sumVPrimeXPrime) / D;
+  const tx = xBar - a * uBar + b * vBar;
+  const ty = yBar - b * uBar - a * vBar;
+
+  const worldFile = {
+    xScale: a,
+    xSkew: -b,
+    xOrigin: tx,
+    ySkew: b,
+    yScale: a,
+    yOrigin: ty,
+  };
+
+  const det = worldFile.xScale * worldFile.yScale - worldFile.xSkew * worldFile.ySkew;
+  if (
+    !Number.isFinite(worldFile.xScale) ||
+    !Number.isFinite(worldFile.xSkew) ||
+    !Number.isFinite(worldFile.xOrigin) ||
+    !Number.isFinite(worldFile.ySkew) ||
+    !Number.isFinite(worldFile.yScale) ||
+    !Number.isFinite(worldFile.yOrigin) ||
+    !Number.isFinite(det) ||
+    det === 0
+  ) {
+    return null;
+  }
+
+  let sse = 0;
+  let maxResidualMetres = 0;
+  for (let i = 0; i < n; i += 1) {
+    const u = gcps[i].pixel[0];
+    const v = gcps[i].pixel[1];
+    const X = worldFile.xScale * u + worldFile.xSkew * v + worldFile.xOrigin;
+    const Y = worldFile.ySkew * u + worldFile.yScale * v + worldFile.yOrigin;
+    const dx = gcps[i].geo[0] - X;
+    const dy = gcps[i].geo[1] - Y;
+    const sq = dx * dx + dy * dy;
+    sse += sq;
+    const dist = Math.sqrt(sq);
+    if (dist > maxResidualMetres) maxResidualMetres = dist;
+  }
+
+  const rmsMeters = Math.sqrt(sse / n);
+  if (!Number.isFinite(rmsMeters)) return null;
+
+  return { worldFile, sse, rmsMeters, maxResidualMetres, sumGeoSq };
+}
+
+/**
+ * Applies `chirality` (`'normalize'` vs `'direct-only'`) to `fitSimilarity`, matching
+ * `prefersFlip` / `unflipFit` in `src/estimate-crs.ts`.
+ */
+export function fitSimilarityWithChirality(gcpMetrePairs, chirality = 'normalize') {
+  const direct = fitSimilarity(gcpMetrePairs);
+  if (chirality !== 'normalize') {
+    return direct;
+  }
+  const flipPairs = gcpMetrePairs.map((pair) => ({
+    pixel: [pair.pixel[0], -pair.pixel[1]],
+    geo: pair.geo,
+  }));
+  const flip = fitSimilarity(flipPairs);
+  if (flip === null) return direct;
+  if (direct === null) {
+    return {
+      ...flip,
+      worldFile: {
+        ...flip.worldFile,
+        xSkew: 0 - flip.worldFile.xSkew,
+        yScale: 0 - flip.worldFile.yScale,
+      },
+    };
+  }
+  const tolerance = 1024 * Number.EPSILON * Number.EPSILON * direct.sumGeoSq;
+  if (Math.abs(direct.sse - flip.sse) > tolerance && flip.sse < direct.sse) {
+    return {
+      ...flip,
+      worldFile: {
+        ...flip.worldFile,
+        xSkew: 0 - flip.worldFile.xSkew,
+        yScale: 0 - flip.worldFile.yScale,
+      },
+    };
+  }
+  return direct;
+}
+
+/**
+ * Fits the ranking similarity world file (in the candidate CRS's linear unit) for one candidate.
+ */
+export async function fitCandidateSimilarity({
+  effectivePixels,
+  geoLonLats,
+  candidateId,
+  transformer,
+  chirality = 'normalize',
+}) {
+  if (!transformer || !candidateId || !Array.isArray(effectivePixels) || effectivePixels.length < 2) {
+    return null;
+  }
+  const transformed = await transformer(candidateId, geoLonLats, {
+    kind: 'lonlat_deg',
+    axisOrder: 'lon-lat',
+  });
+  if (!transformed) return null;
+
+  let rawPoints;
+  let metresPerUnit = 1;
+  if (Array.isArray(transformed)) {
+    rawPoints = transformed;
+  } else if (
+    Array.isArray(transformed.points) &&
+    typeof transformed.unit?.metresPerUnit === 'number' &&
+    transformed.unit.metresPerUnit > 0
+  ) {
+    rawPoints = transformed.points;
+    metresPerUnit = transformed.unit.metresPerUnit;
+  } else {
+    return null;
+  }
+  if (rawPoints.length !== effectivePixels.length) return null;
+
+  const gcpMetrePairs = effectivePixels.map((pixel, index) => ({
+    pixel: [pixel[0], pixel[1]],
+    geo: [rawPoints[index][0] * metresPerUnit, rawPoints[index][1] * metresPerUnit],
+  }));
+  const fit = fitSimilarityWithChirality(gcpMetrePairs, chirality);
+  if (!fit) return null;
+
+  const wf = fit.worldFile;
+  return {
+    worldFile: {
+      xScale: wf.xScale / metresPerUnit,
+      xSkew: wf.xSkew / metresPerUnit,
+      xOrigin: wf.xOrigin / metresPerUnit,
+      ySkew: wf.ySkew / metresPerUnit,
+      yScale: wf.yScale / metresPerUnit,
+      yOrigin: wf.yOrigin / metresPerUnit,
+    },
+    rmsMeters: fit.rmsMeters,
+    maxResidualMetres: fit.maxResidualMetres,
+  };
+}
+
+/**
+ * Computes a fixed arrow magnification for a problem so the largest residual among non-top-1
+ * candidates is roughly `ARROW_FIXED_TARGET_PX` screen pixels. Never shrinks below 1 when non-zero.
+ */
+export function computeFixedMagnification(ranked, boardPxPerMetre, targetPx = ARROW_FIXED_TARGET_PX) {
+  if (!Array.isArray(ranked) || ranked.length === 0) return 0;
+  const nonTop1 = ranked.filter((r) => r.rank > 1 && Number.isFinite(r.rmsMeters));
+  const pool = nonTop1.length > 0 ? nonTop1 : ranked;
+  let maxRms = 0;
+  for (const entry of pool) {
+    if (Number.isFinite(entry.rmsMeters) && entry.rmsMeters > maxRms) {
+      maxRms = entry.rmsMeters;
+    }
+  }
+  if (!(maxRms >= ARROW_NOISE_METRES)) return 0;
+  if (!(boardPxPerMetre > 0)) return 1;
+  const k = targetPx / (maxRms * boardPxPerMetre);
+  return k < 1 ? 1 : Math.round(k);
+}
+
+/**
+ * Clips a screen-space segment `[fromScreen, toScreen]` to `[pad, width - pad] x [pad, height - pad]`
+ * so excessively long residual arrows terminate with their head at the board edge.
+ * Returns `null` when the entire segment lies outside the rectangle.
+ */
+export function clipSegmentToBoard(fromScreen, toScreen, width, height, pad = 4) {
+  if (!(width > 2 * pad) || !(height > 2 * pad)) {
+    return [fromScreen, toScreen];
+  }
+  const xmin = pad;
+  const xmax = width - pad;
+  const ymin = pad;
+  const ymax = height - pad;
+  const fx = fromScreen[0];
+  const fy = fromScreen[1];
+  const dx = toScreen[0] - fx;
+  const dy = toScreen[1] - fy;
+
+  let uStart = 0;
+  let uEnd = 1;
+  const checks = [
+    [-dx, fx - xmin],
+    [dx, xmax - fx],
+    [-dy, fy - ymin],
+    [dy, ymax - fy],
+  ];
+  for (const [p, q] of checks) {
+    if (p === 0) {
+      if (q < 0) return null;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > uEnd) return null;
+        if (r > uStart) uStart = r;
+      } else {
+        if (r < uStart) return null;
+        if (r < uEnd) uEnd = r;
+      }
+    }
+  }
+  return [
+    [fx + uStart * dx, fy + uStart * dy],
+    [fx + uEnd * dx, fy + uEnd * dy],
+  ];
 }
 
 /**
@@ -160,6 +436,14 @@ export async function runScene({
     cursor += group.length;
   }
 
+  const baseDisc = discriminationOf(result.ranked, proj4ById);
+  const hasQuestionInRanked = ranked.some((r) => r.isSameDefinition);
+  const top1HasQuestion = ranked.some((r) => r.rank === 1 && r.isSameDefinition);
+  const collapsed =
+    baseDisc.ratio === null && !hasQuestionInRanked
+      ? null
+      : baseDisc.collapsed === true || (hasQuestionInRanked && !top1HasQuestion);
+
   return {
     status: result.status,
     ranked,
@@ -167,7 +451,11 @@ export async function runScene({
     warnings: result.warnings,
     untransformableIds: result.untransformableIds,
     failure: result.failure ?? null,
-    discrimination: discriminationOf(result.ranked, proj4ById),
+    discrimination: {
+      ...baseDisc,
+      top1HasQuestion,
+      collapsed,
+    },
     effectivePixels,
     questionCrsId,
   };
@@ -175,7 +463,7 @@ export async function runScene({
 
 /**
  * Reprojects panel ② polylines and GCP pixels through a candidate CRS back into the question CRS:
- *   1. pixel -> candidate world file -> candidate CRS coordinates
+ *   1. pixel -> candidate similarity world file -> candidate CRS coordinates
  *   2. candidate CRS coordinates -> WGS84 lon/lat (Atlas inverse)
  *   3. WGS84 lon/lat -> question CRS coordinates (Atlas forward)
  */

@@ -46,7 +46,7 @@ export const PRESETS = Object.freeze([
   }),
   Object.freeze({
     key: 'unnormalized',
-    label: 'y 反転・正規化なし',
+    label: '正規化なし（画素の y は下向き）',
     questionCrsId: 'EPSG:6674',
     centerLonLat: FRAME_DEFAULT.centerLonLat,
     viewLonLat: INITIAL_VIEW_LONLAT,
