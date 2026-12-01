@@ -1,0 +1,20 @@
+{
+  "source": "Natural Earth 1:10m Physical Vectors - Land",
+  "repository": "https://github.com/nvkelso/natural-earth-vector",
+  "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_land.geojson",
+  "release": "v5.1.2",
+  "license": "public domain",
+  "retrieved": "2026-12-01",
+  "clipBboxLonLat": [
+    122,
+    20,
+    154,
+    46
+  ],
+  "clipMethod": "Sutherland-Hodgman per ring against the bbox, then every edge whose ends both lie on the same bbox side is cut out, so no seam line stays on the boundary",
+  "thinning": "Douglas-Peucker tolerance 0.002 deg, coordinates rounded to 5 decimals",
+  "generatedBy": "scripts/build-demo-coastline.mjs",
+  "output": "demo/data/japan-land.geojson",
+  "bytes": 263507,
+  "lines": 521
+}
