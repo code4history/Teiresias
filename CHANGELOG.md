@@ -3,7 +3,13 @@
 このプロジェクトの主な変更を記録します。版数は [Semantic Versioning](https://semver.org/) に従います。
 Notable changes to this project are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0-rc.2] - 2026-12-02
+
+### Changed
+- CRS の推定のデモを、正解と見比べられる形に作り直した。出題の CRS で日本の海岸線を描き、枠で切り出した範囲を地図の画像として GCP を置き（ドラッグで歪ませることもできる）、`estimateCrs` で推定する。候補の行を選ぶと、順位づけに使った相似の当てはめでその候補の結果を元の地図に重ね、GCP でのずれを数値と矢印で見せる。1 位はぴったり重なり、下位の候補や歪ませた入力では、ずれとして見える。パッケージの中身は変わらない (#28)
+- The CRS estimation demo has been rebuilt so the result can be compared with the truth. It draws the Japanese coastline in a chosen CRS, cuts out a framed area as a map image to place GCPs on (they can be dragged to warp the map), and runs `estimateCrs`. Selecting a candidate overlays its result on the source map using the similarity fit that the ranking uses, and shows the offsets at the GCPs as numbers and arrows. The top candidate overlays exactly; lower candidates and warped input show visible offsets. The package contents are unchanged (#28)
+
+## [1.0.0-rc.1] - 2026-11-26
 
 ### Added
 - 初版。npm に `@c4h/teiresias` として公開します。主な API は `estimateCrs`（対応点と候補の CRS から、もっともよく当たる CRS とワールドファイルを推定する）と、その入出力の型（`CandidateCrs`・`CandidateTransformer`・`EstimateOptions`・`EstimationResult`・`EstimationFailure` ほか）です。全 export は README の公開 API の節にあります。候補と変換関数は `@c4h/atlas` の `listProjectedCrsFromProjWasm` と `createCandidateTransformer` で作れます。
