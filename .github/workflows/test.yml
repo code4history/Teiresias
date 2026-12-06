@@ -59,7 +59,7 @@ jobs:
       # directory and runs the estimate through the public imports only.
       - name: Consumer smoke test
         working-directory: Teiresias
-        run: pnpm run smoke:consumer --deps-from-registry '^1.0.0-rc.1'
+        run: pnpm run smoke:consumer --deps-from-registry '^1.0.0'
       - name: Verify demo Pages artifact
         working-directory: Teiresias
         run: pnpm run verify:demo

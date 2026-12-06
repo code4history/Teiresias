@@ -9,12 +9,12 @@ importers:
   .:
     dependencies:
       '@c4h/daedalus':
-        specifier: ^1.0.0-rc.1
-        version: 1.0.0-rc.1
+        specifier: ^1.0.0
+        version: 1.0.0
     devDependencies:
       '@c4h/atlas':
-        specifier: ^1.0.0-rc.1
-        version: 1.0.0-rc.2
+        specifier: ^1.0.0
+        version: 1.0.0
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
@@ -72,12 +72,12 @@ packages:
     resolution: {integrity: sha512-0GEz8qJWokkUVYQYRukmkSHIFNoBH8QTreeHrAFbvz1XFYc3Y+puhMs8PQ5x8GNugiC2l5jvDBXKLbBIByeSBw==}
     hasBin: true
 
-  '@c4h/atlas@1.0.0-rc.2':
-    resolution: {integrity: sha512-hfXKtj7E5pwyfhvjpHRTgNwt2/E7aSWd8sHzhDg+aKQoX5EGCT+upO4u9CsoJmkBzZFqheSW8fL7oCVzqYiZiA==}
+  '@c4h/atlas@1.0.0':
+    resolution: {integrity: sha512-qAHYwCWH1JVZbBzemAK/2HZdoO1RSGQbrUsk6Re9EJKU9raE3nhbqiDBG1+HeI1jInI3p+suYrF/zP1tMk5RiA==}
     engines: {node: '>=22', pnpm: '>=10'}
 
-  '@c4h/daedalus@1.0.0-rc.1':
-    resolution: {integrity: sha512-Niyu3HCT8Z3MawpGaAq6K8cQL7nFEpPAf0PS6ZEnROlyWngWRGQcgDKQOqQOaAP5U0KDNqZaVwtrFV0MdQb8Bg==}
+  '@c4h/daedalus@1.0.0':
+    resolution: {integrity: sha512-3taGF5mOJaZljo7f+e1VdBIPAmfTZVFveUzuqAtPl51ky901jizOeU5Q2IjPqc4ZFydTdHcX8zVck2981cs+zw==}
     engines: {node: '>=22', pnpm: '>=10'}
 
   '@csstools/color-helpers@6.1.2':
@@ -894,11 +894,11 @@ snapshots:
     dependencies:
       css-tree: 3.2.1
 
-  '@c4h/atlas@1.0.0-rc.2':
+  '@c4h/atlas@1.0.0':
     dependencies:
       proj-wasm: 0.1.0-alpha8
 
-  '@c4h/daedalus@1.0.0-rc.1': {}
+  '@c4h/daedalus@1.0.0': {}
 
   '@csstools/color-helpers@6.1.2': {}
 
