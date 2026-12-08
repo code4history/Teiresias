@@ -3,121 +3,102 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Teiresias CRS Estimate Demo</title>
+  <title>Teiresias — CRS の推定</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./demo-shell.css">
   <link rel="stylesheet" href="./style.css">
 </head>
-<body class="c4h-app" data-demo-auto-init="true">
+<body class="c4h-app teiresias-app" data-demo-auto-init="true">
   <header class="c4h-header">
-    <a class="c4h-back-link" href="../index.html">← デモ一覧</a>
-    <h1>Teiresias - CRS Estimate Ranking Demo</h1>
-    <div class="c4h-control-row">
-      <label class="teiresias-toggle">
-        <input id="y-flip" type="checkbox">
-        <span>y 軸を下向きにする</span>
-      </label>
-      <label class="teiresias-toggle">
-        <input id="chirality" type="checkbox" checked>
-        <span>反射を吸収する（正規化）</span>
-      </label>
-      <div class="c4h-divider"></div>
-      <label>
-        候補:
-        <select id="candidate-mode">
-          <option value="zones" selected>zones（隣接 3 系）</option>
-          <option value="catalog">catalog（既定カタログ全件）</option>
-          <option value="catalog-custom">catalog-custom（海域を含む既定カタログ全件 + 歴史グリッド）</option>
-        </select>
-      </label>
-      <div class="c4h-divider"></div>
-      <button id="reset-gcp" class="c4h-header-btn c4h-danger-btn" type="button">GCP をリセット</button>
-    </div>
+    <a class="c4h-back-link" href="../index.html">← 一覧</a>
+    <h1>Teiresias — CRS の推定</h1>
+    <div id="preset-bar" class="teiresias-preset-bar" aria-label="プリセット"></div>
+    <label class="teiresias-header-select">候補:
+      <select id="candidate-mode">
+        <option value="catalog-custom" selected>全カタログ（+歴史）</option>
+        <option value="catalog">現代カタログ（海域除く）</option>
+        <option value="zones">隣接座標系（+0.7°）</option>
+      </select>
+    </label>
     <span id="status" class="c4h-status">初期化中...</span>
   </header>
 
-  <section class="teiresias-preset-section">
-    <div id="preset-bar" class="teiresias-preset-bar"></div>
-    <p class="teiresias-expectation"><strong>見え方:</strong> <span id="preset-expectation"></span></p>
-  </section>
-
-  <div class="c4h-instructions">
-    操作: pixel 板のマーカーをドラッグすると GCP が動きます。「反射を吸収する」を外して y 軸を反転すると候補間の識別力が落ちます。
+  <div class="teiresias-controls">
+    <span class="teiresias-control">
+      出題の CRS:
+      <select id="question-crs"></select>
+    </span>
+    <span class="teiresias-control">
+      シアー:
+      <input id="shear" type="range" min="-20" max="20" step="1" value="0">
+      <span id="shear-value" class="teiresias-num">0°</span>
+    </span>
+    <label class="teiresias-control">
+      <input id="y-up" type="checkbox"> 画素の y を上向きで渡す
+    </label>
+    <label class="teiresias-control">
+      <input id="chirality" type="checkbox" checked> 反射を吸収（正規化）
+    </label>
+    <span class="teiresias-control teiresias-actions">
+      <button id="reset-scene" type="button" class="c4h-header-btn teiresias-reset">リセット</button>
+      <button id="zoom-frame" type="button" class="c4h-header-btn teiresias-reset">枠へ</button>
+      <button id="zoom-all" type="button" class="c4h-header-btn teiresias-reset">日本全体</button>
+    </span>
   </div>
 
-  <div id="note" class="c4h-note"></div>
   <div id="error" class="c4h-error"></div>
 
-  <div class="c4h-panels">
-    <div class="c4h-panel-wrap">
-      <div class="c4h-panel-label">Geo (lon/lat) - 固定</div>
-      <div id="geo-board" class="c4h-panel teiresias-board">
-        <canvas id="geo-canvas" width="380" height="300"></canvas>
+  <div id="board-area" class="teiresias-boards">
+    <div class="teiresias-board-wrap teiresias-board-source">
+      <div class="c4h-panel-label">① 元地図・切り出し枠・重ね合わせ</div>
+      <div class="teiresias-canvas-box">
+        <canvas id="source-canvas" class="teiresias-board" aria-label="元地図と候補の重ね合わせ"></canvas>
       </div>
+      <div id="overlay-legend" class="teiresias-legend-line"></div>
     </div>
-    <div class="c4h-panel-wrap">
-      <div class="c4h-panel-label">Pixel (drag me)</div>
-      <div id="pixel-board" class="c4h-panel teiresias-board">
-        <canvas id="pixel-canvas" width="380" height="300"></canvas>
+
+    <div class="teiresias-right-col">
+      <div class="teiresias-board-wrap">
+        <div class="c4h-panel-label">② 切り出した地図と GCP（ドラッグで歪む・Del で削除）</div>
+        <div class="teiresias-canvas-box teiresias-canvas-43">
+          <canvas id="crop-canvas" class="teiresias-board" tabindex="0" aria-label="切り出した地図と GCP"></canvas>
+        </div>
+        <div id="gcp-count" class="teiresias-legend-line"></div>
       </div>
+
+      <section class="c4h-panel teiresias-result-panel">
+        <div class="c4h-panel-label teiresias-result-header">
+          <span>③ 候補の順位（行をクリックで重ね合わせ）</span>
+          <span id="result-count" class="teiresias-result-count"></span>
+        </div>
+        <div class="teiresias-result-body">
+          <p id="discrimination" class="teiresias-discrimination"></p>
+          <p id="transform-recommendation" class="teiresias-discrimination" aria-live="polite"></p>
+          <p id="transform-recommendation" class="teiresias-discrimination" aria-live="polite"></p>
+          <div class="teiresias-table-wrap">
+            <table class="teiresias-table">
+              <thead>
+                <tr>
+                  <th>順位</th>
+                  <th>ID</th>
+                  <th class="teiresias-num">RMS (m)</th>
+                  <th>単位</th>
+                  <th class="teiresias-center">出題</th>
+                </tr>
+              </thead>
+              <tbody id="ranked-body"></tbody>
+            </table>
+          </div>
+          <p id="untransformable" class="teiresias-untransformable" hidden></p>
+          <div class="teiresias-panel-links">
+            <a id="daedalus-link" class="teiresias-external-link" href="../../Daedalus/demo/worldfile-fit.html" target="_blank" rel="noopener noreferrer">Daedalus の world file 当てはめデモ →</a>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 
-  <div id="discrimination" class="c4h-legend"></div>
-  <p id="top-rms" class="teiresias-top-rms"></p>
-  <p id="flow" class="teiresias-flow"></p>
-
-  <div class="teiresias-results-grid">
-    <section class="c4h-card">
-      <header class="teiresias-card-header">
-        <h2>候補 CRS の順位</h2>
-        <p id="result-count">未計算</p>
-      </header>
-      <div class="teiresias-table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>順位</th>
-              <th>ID</th>
-              <th>score</th>
-              <th>rmsMeters</th>
-              <th>真値</th>
-              <th>単位</th>
-            </tr>
-          </thead>
-          <tbody id="ranked-body"></tbody>
-        </table>
-      </div>
-      <p id="untransformable" class="teiresias-untransformable"></p>
-    </section>
-
-    <section class="c4h-card">
-      <header class="teiresias-card-header">
-        <h2>選択結果</h2>
-        <p>Teiresias が採用した候補と Daedalus の返した world file</p>
-      </header>
-      <div id="selected-body" class="teiresias-detail-body"></div>
-    </section>
-  </div>
-
-  <div class="c4h-info-box">
-    <p>
-      <strong>正規化なしでは y 軸を反転すると識別力が潰れる。正規化ありでは反転しても正しく選ぶ。</strong>
-      Daedalus の basic fit は<strong>相似変換</strong>（回転・等方スケール・平行移動）であり、
-      <strong>鏡映を表現できない</strong>。∴ 正規化なしで pixel の y を反転させると、どの候補 CRS でも
-      同じくらい当てはまらなくなり、候補間の残差の差が消える。
-      「反射を吸収する（正規化）」が入のとき、Teiresias は相似変換のモデル自体は変えずに、
-      pixel の y を反転した入力でも当てて残差の小さい側を採る ∴ 画像の y 軸の向きに関係なく
-      同じ CRS が上位に来て、選ばれた world file の <code>yScale</code> の符号だけが向きに応じて分かれる。
-    </p>
-    <p>
-      識別力は <code>score[比べた相手] / score[1位]</code> で表示している。比べた相手は、1 位と定義（proj4）が違う最初の候補である
-      （同じ定義の候補はまとめて 1 つと数える）。反射なしでは真値が厳密適合するため
-      比が巨大になり、正規化なしの反射ありでは 1.0 付近へ落ちる。候補を
-      <code>catalog</code>（既定カタログ全件）にすると、正規化なしの反射ありでは真値が 1 位から転落する様子も見える。
-    </p>
-  </div>
-
-  <footer id="version" class="teiresias-version"></footer>
+  <footer class="c4h-portal-footer" id="version"></footer>
 
   <script type="module" src="./main.js"></script>
 </body>
