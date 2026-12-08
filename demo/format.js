@@ -39,7 +39,7 @@ export function formatUnit(unit) {
   return name;
 }
 
-/** Ratio (`rms[compared] / rms[1st]`): never exponential. */
+/** Ratio (`score[compared] / score[1st]`): never exponential. */
 export function formatRatio(ratio) {
   if (ratio === null || ratio === undefined) return '—';
   if (!Number.isFinite(ratio)) return '∞';
