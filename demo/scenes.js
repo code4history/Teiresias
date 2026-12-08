@@ -1,82 +1,87 @@
 /**
- * デモが扱う場面（**データだけ**。DOM も engine も触らない）。
- *
- * 場面の値（探索範囲・GCP の地理座標・真値の CRS・隣接 zone の ID）は**このファイルだけ**に置く。
- * デモ（`atlas-engine.js`・`main.js`）とテスト（`tests/demo-*.test.ts`）はここを import する ∴
- * 範囲の桁や CRS の ID を書き間違えれば、テストの対比が分かれなくなる形で捕まる。
- *
- * 各場面は `{ id, label, extent, gcpLonLat, truthId, zones }`:
- * - `extent` … 候補を引く範囲（`{west, south, east, north}` 度）
- * - `gcpLonLat` … GCP の地理座標（範囲の 4 隅と中心。lon-lat 順・度）
- * - `truthId` … 真値の CRS（pixel をこの CRS の投影座標から作る）。順位の表の「真値」の印もこれで付く
- * - `zones` … `zones` モードで拾う隣接 zone の ID
+ * Question CRSs, default crop geometry, map bounds, and place labels for the demo.
+ * Data only — never touches DOM or engines.
  */
 
-/** 範囲の 4 隅と中心を `gcpLonLat` の形（京都と同じ形）で作る。 */
-function cornersAndCentre({ west, south, east, north }) {
-  return Object.freeze([
-    Object.freeze([west, south]),
-    Object.freeze([east, south]),
-    Object.freeze([east, north]),
-    Object.freeze([west, north]),
-    Object.freeze([(west + east) / 2, (south + north) / 2]),
-  ]);
-}
+export const IMAGE_SIZE = Object.freeze({ width: 640, height: 480 });
 
-function sceneOf({ id, label, extent, truthId, zones }) {
-  const frozenExtent = Object.freeze({
-    west: extent.west,
-    south: extent.south,
-    east: extent.east,
-    north: extent.north,
-  });
-  return Object.freeze({
-    id,
-    label,
-    extent: frozenExtent,
-    gcpLonLat: cornersAndCentre(frozenExtent),
-    truthId,
-    zones: Object.freeze([...zones]),
-  });
-}
+export const BASE_GCPS = Object.freeze([
+  Object.freeze([110, 90]),
+  Object.freeze([530, 70]),
+  Object.freeze([560, 380]),
+  Object.freeze([140, 410]),
+  Object.freeze([330, 220]),
+]);
 
-/** 京都近郊の探索範囲。`kyoto` と `kyoto-utjcp` は同じ範囲を使う（値を二重に書かない）。 */
-const KYOTO_EXTENT = Object.freeze({ west: 135.6, south: 34.9, east: 135.9, north: 35.1 });
-
-/** 場面の ID → 場面。デモの入力（`demo/presets.js` の `input.scene`）はこの ID で指す。 */
-export const scenes = Object.freeze({
-  kyoto: sceneOf({
-    id: 'kyoto',
-    label: '京都',
-    extent: KYOTO_EXTENT,
-    truthId: 'EPSG:6674',
-    zones: ['EPSG:6673', 'EPSG:6674', 'EPSG:6675'],
-  }),
-  // 京都と同じ範囲・GCP で、真値だけを歴史グリッド（UTJCP の B 帯）にした場面。
-  // 範囲と GCP の値は `kyoto` と共有する。
-  'kyoto-utjcp': sceneOf({
-    id: 'kyoto-utjcp',
-    label: '京都（歴史グリッド）',
-    extent: KYOTO_EXTENT,
-    truthId: 'UTJCP:ZONE-B',
-    zones: ['EPSG:6673', 'EPSG:6674', 'EPSG:6675'],
-  }),
-  tokyo: sceneOf({
-    id: 'tokyo',
-    label: '東京',
-    extent: { west: 139.6, south: 35.6, east: 139.85, north: 35.75 },
-    truthId: 'EPSG:6677',
-    zones: ['EPSG:6676', 'EPSG:6677', 'EPSG:6678'],
-  }),
+export const INITIAL_VIEW_LONLAT = Object.freeze({
+  west: 133.3,
+  south: 33.1,
+  east: 137.5,
+  north: 36.0,
 });
 
-/** 場面を指定しないときの場面（これまでのデモと同じ京都）。 */
-export const DEFAULT_SCENE = scenes.kyoto;
+export const TOKYO_VIEW_LONLAT = Object.freeze({
+  west: 137.8,
+  south: 34.3,
+  east: 141.8,
+  north: 36.9,
+});
 
-/**
- * Daedalus のデモ（world file の当てはめ）の絶対 URL。
- *
- * Daedalus のデモは Daedalus の Pages にある ∴ Teiresias はそのパネルを持たず、リンクだけを持つ。
- * URL を持つのはこの 1 か所だけである（画面とテストが同じ値を import する）。
- */
-export const DAEDALUS_DEMO_URL = 'https://code4history.dev/Daedalus/demo/worldfile-fit.html';
+export const FRAME_DEFAULT = Object.freeze({
+  centerLonLat: Object.freeze([135.4, 34.65]),
+  widthMetres: 220000,
+  heightMetres: 165000,
+  rotationDeg: 8,
+  shearDeg: 0,
+});
+
+export const PLACE_LABELS = Object.freeze([
+  Object.freeze({ lonLat: Object.freeze([135.75, 35.78]), text: '若狭湾' }),
+  Object.freeze({ lonLat: Object.freeze([136.72, 34.72]), text: '伊勢湾' }),
+  Object.freeze({ lonLat: Object.freeze([135.18, 34.47]), text: '大阪湾' }),
+  Object.freeze({ lonLat: Object.freeze([134.82, 34.3]), text: '淡路島' }),
+  Object.freeze({ lonLat: Object.freeze([135.75, 34.0]), text: '紀伊半島' }),
+  Object.freeze({ lonLat: Object.freeze([133.9, 33.75]), text: '四国' }),
+  Object.freeze({ lonLat: Object.freeze([139.85, 35.55]), text: '東京湾' }),
+  Object.freeze({ lonLat: Object.freeze([140.25, 35.2]), text: '房総半島' }),
+  Object.freeze({ lonLat: Object.freeze([139.4, 35.2]), text: '相模湾' }),
+]);
+
+/** Question CRSs offered in the dropdown; every entry is in Atlas's regional catalog. */
+export const QUESTION_CRS_CHOICES = Object.freeze([
+  Object.freeze({
+    id: 'EPSG:6674',
+    label: '平面直角 VI 系（JGD2011）',
+    region: 'kansai',
+    centerLonLat: Object.freeze([135.4, 34.65]),
+    viewLonLat: INITIAL_VIEW_LONLAT,
+  }),
+  Object.freeze({
+    id: 'EPSG:30166',
+    label: '平面直角 VI 系（旧日本測地系）',
+    region: 'kansai',
+    centerLonLat: Object.freeze([135.4, 34.65]),
+    viewLonLat: INITIAL_VIEW_LONLAT,
+  }),
+  Object.freeze({
+    id: 'UTJCP:ZONE-B',
+    label: '歴史グリッド B 帯（yard）',
+    region: 'kansai',
+    centerLonLat: Object.freeze([135.4, 34.65]),
+    viewLonLat: INITIAL_VIEW_LONLAT,
+  }),
+  Object.freeze({
+    id: 'EPSG:6677',
+    label: '平面直角 IX 系（JGD2011・関東）',
+    region: 'tokyo',
+    centerLonLat: Object.freeze([139.75, 35.55]),
+    viewLonLat: TOKYO_VIEW_LONLAT,
+  }),
+]);
+
+export function findQuestionCrsChoice(id) {
+  return QUESTION_CRS_CHOICES.find((choice) => choice.id === id);
+}
+
+/** Relative link to the Daedalus demo (same site layout for local/CI preview and Pages). */
+export const DAEDALUS_DEMO_URL = '../../Daedalus/demo/worldfile-fit.html';

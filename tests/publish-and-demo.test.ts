@@ -46,18 +46,18 @@ describe('publish and demo packaging', () => {
     const engineJs = await readText('demo', 'atlas-engine.js');
     const mainJs = await readText('demo', 'main.js');
 
-    expect(engineJs).toContain('import(\'@c4h/atlas\')');
+    expect(engineJs).toContain("import('@c4h/atlas')");
     expect(engineJs).toContain('initializeProjWasmRuntime');
     expect(engineJs).toContain('listProjectedCrsFromProjWasm');
-    expect(engineJs).toContain('transformLonLatToCandidate');
+    expect(engineJs).toContain('projectBatch');
+    expect(engineJs).toContain('unprojectBatch');
+    expect(engineJs).toContain('buildAtlasProjector');
     // transformer はローカルに組まず、Atlas の公開 adapter で作る
     expect(engineJs).toContain('createCandidateTransformer');
     expect(engineJs).toContain('projWasmAssetBaseUrl');
     expect(engineJs).toContain("new URL('assets/', pageRoot)");
 
     // モジュール分割（engine と DOM 結線層を分ける）が守られていること: DOM 結線層は engine を直接触らない。
-    // 禁じるのは package の import であり、フッタの版の表示で package の**名前**を文字列として
-    // 出すことは「触る」に当たらない ∴ import の形だけを見る。
     expect(mainJs).not.toMatch(/from\s*['"]@c4h\/atlas['"]|import\s*\(\s*['"]@c4h\/atlas['"]/);
     expect(mainJs).toContain("from './atlas-engine.js'");
   });
@@ -68,66 +68,101 @@ describe('publish and demo packaging', () => {
     expect(e2e).not.toContain('function makeTransformer');
   });
 
-  it('uses the C4H demo boilerplate shell', async () => {
+  it('uses the C4H demo boilerplate shell and relative Daedalus link', async () => {
     const portal = await readText('index.html');
     const demoPage = await readText('demo', 'crs-estimate-ranking.html');
+    const scenesJs = await readText('demo', 'scenes.js');
 
     expect(portal).toContain('class="c4h-portal"');
     expect(portal).toContain('class="c4h-demo-card"');
     expect(portal).toContain('href="./demo/crs-estimate-ranking.html"');
 
-    expect(demoPage).toContain('class="c4h-app"');
+    expect(demoPage).toContain('class="c4h-app teiresias-app"');
     expect(demoPage).toContain('class="c4h-back-link"');
     expect(demoPage).toContain('href="../index.html"');
     expect(demoPage).toContain('href="./demo-shell.css"');
     expect(demoPage).toContain('href="./style.css"');
     expect(demoPage).toContain('src="./main.js"');
     for (const id of [
-      'y-flip',
+      'preset-bar',
       'candidate-mode',
-      'reset-gcp',
-      'geo-board',
-      'geo-canvas',
-      'pixel-board',
-      'pixel-canvas',
+      'question-crs',
+      'shear',
+      'shear-value',
+      'y-up',
+      'chirality',
+      'reset-scene',
+      'zoom-frame',
+      'zoom-all',
+      'source-canvas',
+      'crop-canvas',
+      'overlay-legend',
+      'gcp-count',
       'ranked-body',
-      'selected-body',
       'discrimination',
       'result-count',
       'untransformable',
+      'daedalus-link',
+      'version',
       'status',
     ]) {
       expect(demoPage).toContain(`id="${id}"`);
     }
     expect(demoPage).toContain('c4h-header');
-    expect(demoPage).toContain('c4h-panels');
-    expect(demoPage).toContain('c4h-card');
-    expect(demoPage).not.toContain('coi-serviceworker');
+    expect(demoPage).toContain('c4h-panel-label');
+    expect(demoPage).toContain('c4h-panel');
+    // Daedalus へのリンクは相対パス（本番サイト直リンクを含めない）
+    expect(demoPage).toContain('href="../../Daedalus/demo/worldfile-fit.html"');
+    expect(scenesJs).toContain("../../Daedalus/demo/worldfile-fit.html");
+    expect(demoPage).not.toContain('code4history.dev');
+    expect(scenesJs).not.toContain('code4history.dev');
+    // 削除対象の長い解説・経過行が残っていない
+    expect(demoPage).not.toContain('c4h-info-box');
+    expect(demoPage).not.toContain('selected-body');
+    expect(demoPage).not.toContain('top-rms');
     expect(demoPage).not.toContain('Cross-Origin-Opener-Policy');
     expect(demoPage).not.toContain('Cross-Origin-Embedder-Policy');
+    expect(demoPage).not.toContain('coi-serviceworker');
   });
 
   it('adds no new c4h-* shell classes of its own', async () => {
-    // シェルの規約は Atlas 所有 ∴ Teiresias は拡張しない。
     const style = await readText('demo', 'style.css');
     expect(style).not.toContain('c4h-');
-    // デモ固有の見た目は接頭辞つきで置かれている（検査が vacuous でないことの確認）
     expect(style).toContain('.teiresias-');
+    expect(style).toContain('.teiresias-legend-line');
+    expect(style).toContain('.teiresias-table');
   });
 
-  it('shares one style rule between the flow line and the top rms line', async () => {
-    const style = await readText('demo', 'style.css');
-    // セレクタを並べて 1 つの規則を共有する（同じ宣言を 2 回書かない）。
-    expect(style).toMatch(/\.teiresias-flow\s*,\s*\.teiresias-top-rms\s*\{/);
+  it('copies Daedalus scene modules and coastline provenance data', async () => {
+    const sceneKit = await readText('demo', 'scene-kit.js');
+    const scene = await readText('demo', 'scene.js');
+    expect(sceneKit.split('\n')[0]).toContain('// Copied from the Daedalus demo (demo/scene-kit.js)');
+    expect(scene.split('\n')[0]).toContain('// Copied from the Daedalus demo (demo/scene.js)');
+
+    const coastline = JSON.parse(await readText('demo', 'data', 'japan-land.geojson')) as {
+      type?: string;
+    };
+    const provenance = JSON.parse(await readText('demo', 'data', 'japan-land.provenance.json')) as Record<
+      string,
+      unknown
+    >;
+    expect(coastline.type).toBe('FeatureCollection');
+    expect(Object.keys(provenance).length).toBeGreaterThan(0);
   });
 
   it('never uses HTML string sinks in demo scripts', async () => {
-    // 親の作業場所の sink 走査は Teiresias を含まず、
-    // 走査サブディレクトリにも demo が無い ∴ **二重に届かない**。走査で守れない分を
-    // 構成で守る。ここが唯一の防壁である。
     const demoDir = join(packageRoot, 'demo');
     const scripts = readdirSync(demoDir).filter((name) => name.endsWith('.js')).sort();
-    expect(scripts).toEqual(['atlas-engine.js', 'estimate-scene.js', 'main.js', 'presets.js', 'scenes.js']);
+    expect(scripts).toEqual([
+      'atlas-engine.js',
+      'estimate-scene.js',
+      'format.js',
+      'main.js',
+      'presets.js',
+      'scene-kit.js',
+      'scene.js',
+      'scenes.js',
+    ]);
 
     const sinks = ['innerHTML', 'outerHTML', 'insertAdjacentHTML'];
     const hits: string[] = [];
@@ -139,14 +174,9 @@ describe('publish and demo packaging', () => {
     }
     expect(hits).toEqual([]);
 
-    // 0 件 assert が vacuous でないことの確認: DOM へ書く唯一のモジュール（main.js）が
-    // **許可された経路を実際に使っている**こと。使っていなければ「そもそも DOM へ何も
-    // 書いていない」だけであり、0 件は何も保証しない。
     const mainJs = await readText('demo', 'main.js');
     expect(mainJs).toContain('textContent');
     expect(mainJs).toContain('createElement');
-
-    // 走査が実際に発火することの自己検証（合成文字列）
     expect(sinks.filter((sink) => 'node.innerHTML = x;'.includes(sink))).toEqual(['innerHTML']);
   });
 
