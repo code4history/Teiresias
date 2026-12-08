@@ -245,7 +245,7 @@ describe('実 Atlas engine での推定順位と 3 段階再投影', () => {
     });
     expect(collapsed.result.discrimination.collapsed).toBe(true);
     expect(collapsed.result.discrimination.ratio as number).toBeLessThan(COLLAPSE_THRESHOLD);
-    // 反射した入力では全候補の当てはまりが崩れる。score 比が潰れることを確認し、順位は固定しない。
+    expect(collapsed.result.ranked[0].isSameDefinition).toBe(false);
 
     const restored = await runForScene({
       questionCrsId: 'EPSG:6674',
@@ -498,7 +498,7 @@ describe('相似当てはめ・倍率固定・矢印クリップの単体動作'
     expect(clipSegmentToBoard([600, 100], [800, 100], 500, 400, 4)).toBeNull();
   });
 
-  it('1 位 score が 0 のとき discriminationOf は ratio = Infinity を返す', () => {
+  it('1 位の score が 0 のとき discriminationOf は ratio = Infinity を返す', () => {
     expect(
       discriminationOf([
         { score: 0, rmsMeters: 0 },

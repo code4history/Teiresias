@@ -3,6 +3,12 @@
 このプロジェクトの主な変更を記録します。版数は [Semantic Versioning](https://semver.org/) に従います。
 Notable changes to this project are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- 推定結果の `score` に基づき、デモに変換の形（world file のみ・三角網＋大域モデル・三角網＋扇形）の推奨を表示する。境界付近では候補を 2 つ並べる。閾値は仮の値。
+- Show a transform-setup recommendation in the demo from the estimation `score` (world file only, triangulation + global model, or triangulation + fan). Near a boundary, show two choices. Thresholds are provisional.
+
 ## [1.0.0] - 2026-12-07
 
 1.0.0-rc.2 と同じ内容の正式版です（版番号と、内部依存の指定を RC から正式版（^1.0.0・^1.0.0）へ戻したことだけが違います）。変更点は 1.0.0-rc.2 までの各項を参照してください。
@@ -30,5 +36,7 @@ The stable release with the same content as 1.0.0-rc.2 (only the version number 
 - First release, published to npm as `@c4h/teiresias`. The main API is `estimateCrs` (estimates the CRS and world file that best fit the ground control points among the candidate CRSs) and the types of its input and output (`CandidateCrs`, `CandidateTransformer`, `EstimateOptions`, `EstimationResult`, `EstimationFailure` and others). Every export is listed in the Public API section of the README. The candidates and the transformer can be made with `listProjectedCrsFromProjWasm` and `createCandidateTransformer` of `@c4h/atlas`.
 - 失敗の `message` は 500 文字で切った後、元の文面を保持しません（長い文面の失敗が多数あってもメモリが増え続けません）。
 - A failure `message` no longer keeps the original text after it is cut to 500 characters (memory does not keep growing when many failures carry long texts).
+- 変換の形の推奨 `recommendTransformSetup`（推定結果の `score` から、world file だけ・三角網＋大域モデル・三角網＋扇形のどれを勧めるか。境の近くでは 2 つ）と、`recommendTransformSetupFromScore`・`shouldRecommendCrsSwitch`・閾値の定数 `TRANSFORM_SETUP_THRESHOLDS`・`CRS_SWITCH_MAX_RATIO`。閾値は仮の値です。
+- Transform-setup recommendation `recommendTransformSetup` (from the `score` of the estimation, which of world file only, triangulation + global model, or triangulation + fan to recommend; two near a border), together with `recommendTransformSetupFromScore`, `shouldRecommendCrsSwitch` and the threshold constants `TRANSFORM_SETUP_THRESHOLDS` and `CRS_SWITCH_MAX_RATIO`. The thresholds are provisional.
 - 既知の制約は README の「[既知の制限](./README.ja.md#既知の制限)」にあります。
 - Known limitations are described in "[Known limitations](./README.md#known-limitations)" in the README.

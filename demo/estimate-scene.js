@@ -1,12 +1,12 @@
 /**
  * Pure calculation layer for the Teiresias demo.
  *
- * Calls `estimateCrs` from `src/index.ts`, computes tie indicators and discrimination,
+ * Calls `estimateCrs` from `src/index.ts`, computes tie indicators, discrimination and setup recommendations,
  * fits the 4-parameter similarity transform used for ranking (matching Daedalus/Teiresias),
  * and reprojects panel ② coastline pixels onto panel ① via:
  *   panel ② pixel -> candidate similarity world file -> candidate CRS coords -> Atlas inverse lon/lat -> question CRS coords.
  */
-import { estimateCrs } from '../src/index.ts';
+import { estimateCrs, recommendTransformSetup } from '../src/index.ts';
 import { applyAffine, worldFileFlipY, worldFileToAffine } from './scene-kit.js';
 
 /** Display threshold below which candidate discrimination is considered collapsed. */
@@ -461,6 +461,7 @@ export async function runScene({
       top1HasQuestion,
       collapsed,
     },
+    recommendation: recommendTransformSetup(result),
     effectivePixels,
     questionCrsId,
   };

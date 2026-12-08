@@ -142,6 +142,7 @@ describe('デモのプリセット（実 Atlas engine）', () => {
     const { result } = await runPreset('unnormalized');
     expect(result.discrimination.collapsed).toBe(true);
     expect(result.discrimination.ratio as number).toBeLessThan(1.5);
-    // 地上の距離では候補の当てはまりはほぼ同じで、残差の微差で決まる順位は assert しない。
+    // 反射した GCP の当てはまりは崩れ、地上の距離で測ると候補どうしがほぼ同じ。
+    // 崩れた残差の微差で真値の順位が決まるため、順位は主張しない。
   });
 });

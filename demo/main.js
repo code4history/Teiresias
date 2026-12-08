@@ -98,6 +98,7 @@ export function initDemo(config = {}) {
     gcpCount: $('gcp-count'),
     resultCount: $('result-count'),
     discrimination: $('discrimination'),
+    transformRecommendation: $('transform-recommendation'),
     rankedBody: $('ranked-body'),
     untransformable: $('untransformable'),
     daedalusLink: $('daedalus-link'),
@@ -287,6 +288,25 @@ export function initDemo(config = {}) {
       );
     }
     node.classList.toggle('teiresias-discrimination-collapsed', Boolean(d.collapsed));
+  }
+
+  function renderTransformRecommendation() {
+    const node = el.transformRecommendation;
+    if (!node) return;
+    clear(node);
+    const recommendation = state.result?.recommendation;
+    if (!recommendation || recommendation.reason === 'unavailable') {
+      setText(node, '変換の形: 推奨なし（推定結果を利用できません）');
+      return;
+    }
+    const labels = {
+      worldFileOnly: 'world file のみ',
+      tinGlobal: '三角網＋大域モデル',
+      tinFan: '三角網＋扇形',
+    };
+    const choices = recommendation.setups.map((setup) => labels[setup]).join(' または ');
+    const suffix = recommendation.reason === 'borderline' ? '（境界付近のため候補を併記）' : '';
+    setText(node, `変換の形の推奨: ${choices}${suffix} — score ${formatMeasure(recommendation.score)}`);
   }
 
   function renderRankingTable() {
@@ -532,6 +552,7 @@ export function initDemo(config = {}) {
       }
 
       renderDiscrimination();
+      renderTransformRecommendation();
       renderRankingTable();
       await updateSelectedOverlay(mySeq);
       setText(el.status, '計算完了');

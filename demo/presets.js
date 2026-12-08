@@ -1,6 +1,6 @@
 /**
  * Demo presets (data only — never touches the DOM).
- * Each preset names the state it constructs and the ranking outcome to expect.
+ * Each preset names the state it constructs and the expected result to demonstrate.
  */
 import { BASE_GCPS, FRAME_DEFAULT, INITIAL_VIEW_LONLAT, TOKYO_VIEW_LONLAT } from './scenes.js';
 
