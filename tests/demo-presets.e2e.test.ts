@@ -138,11 +138,11 @@ describe('デモのプリセット（実 Atlas engine）', () => {
     expect(maxErrM).toBeLessThan(0.02);
   });
 
-  it('unnormalized: 正規化なし（画素の y は下向き）では真値（VI 系）が 1 位から落ち、識別力が潰れる', async () => {
+  it('unnormalized: 正規化なし（画素の y は下向き）では識別力が潰れる', async () => {
     const { result } = await runPreset('unnormalized');
     expect(result.discrimination.collapsed).toBe(true);
     expect(result.discrimination.ratio as number).toBeLessThan(1.5);
-    expect(result.ranked[0].isSameDefinition).toBe(false);
-    expect(result.ranked.some((r) => r.isSameDefinition && r.rank > 1)).toBe(true);
+    // 反射した GCP の当てはまりは崩れ、地上の距離で測ると候補どうしがほぼ同じ。
+    // 崩れた残差の微差で真値の順位が決まるため、順位は主張しない。
   });
 });

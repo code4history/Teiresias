@@ -21,7 +21,6 @@ import {
 } from '../demo/atlas-engine.js';
 import {
   COLLAPSE_THRESHOLD,
-  EXACT_RMS_EPSILON_METRES,
   clipSegmentToBoard,
   computeFixedMagnification,
   discriminationOf,
@@ -362,15 +361,15 @@ describe('実 Atlas engine での推定順位と 3 段階再投影', () => {
 });
 
 describe('discriminationOf の境界', () => {
-  it('候補が 1 件以下なら null、0 m 除算は Infinity、閾値前後で collapsed が切り替わる', () => {
+  it('候補が 1 件以下なら null、0 score 除算は Infinity、閾値前後で collapsed が切り替わる', () => {
     expect(discriminationOf([])).toMatchObject({ ratio: null, collapsed: null });
-    expect(discriminationOf([{ rmsMeters: 1 }])).toMatchObject({ ratio: null, collapsed: null });
-    expect(discriminationOf([{ rmsMeters: 0 }, { rmsMeters: 3 }])).toMatchObject({
+    expect(discriminationOf([{ score: 1, rmsMeters: 1 }])).toMatchObject({ ratio: null, collapsed: null });
+    expect(discriminationOf([{ score: 0, rmsMeters: 0 }, { score: 3, rmsMeters: 3 }])).toMatchObject({
       ratio: Infinity,
       collapsed: false,
     });
-    expect(discriminationOf([{ rmsMeters: 1 }, { rmsMeters: COLLAPSE_THRESHOLD - 1e-6 }]).collapsed).toBe(true);
-    expect(discriminationOf([{ rmsMeters: 1 }, { rmsMeters: COLLAPSE_THRESHOLD + 1e-6 }]).collapsed).toBe(false);
+    expect(discriminationOf([{ score: 1 }, { score: COLLAPSE_THRESHOLD - 1e-6 }]).collapsed).toBe(true);
+    expect(discriminationOf([{ score: 1 }, { score: COLLAPSE_THRESHOLD + 1e-6 }]).collapsed).toBe(false);
   });
 });
 
@@ -499,12 +498,23 @@ describe('相似当てはめ・倍率固定・矢印クリップの単体動作'
     expect(clipSegmentToBoard([600, 100], [800, 100], 500, 400, 4)).toBeNull();
   });
 
-  it('1 位の RMS が 1e-6 m 未満のとき discriminationOf は ratio = Infinity を返す', () => {
+  it('1 位の score が 0 のとき discriminationOf は ratio = Infinity を返す', () => {
     expect(
       discriminationOf([
-        { rmsMeters: EXACT_RMS_EPSILON_METRES * 0.5 },
-        { rmsMeters: 0.5 },
+        { score: 0, rmsMeters: 0 },
+        { score: 0.5, rmsMeters: 0.5 },
       ]),
     ).toMatchObject({ ratio: Infinity, collapsed: false });
+  });
+
+  it('score が null または非有限なら比と判定を出さない', () => {
+    for (const bad of [null, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(discriminationOf([{ score: 1 }, { score: bad }])).toMatchObject({ ratio: null, collapsed: null });
+      expect(discriminationOf([{ score: bad }, { score: 1 }])).toMatchObject({ ratio: null, collapsed: null });
+    }
+  });
+
+  it('比べた相手の score が 0 なら比は 0', () => {
+    expect(discriminationOf([{ score: 1 }, { score: 0 }])).toMatchObject({ ratio: 0, collapsed: true });
   });
 });

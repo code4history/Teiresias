@@ -1,19 +1,16 @@
 /**
  * Pure calculation layer for the Teiresias demo.
  *
- * Calls `estimateCrs` from `src/index.ts`, computes tie indicators and discrimination,
+ * Calls `estimateCrs` from `src/index.ts`, computes tie indicators, discrimination and setup recommendations,
  * fits the 4-parameter similarity transform used for ranking (matching Daedalus/Teiresias),
  * and reprojects panel ② coastline pixels onto panel ① via:
  *   panel ② pixel -> candidate similarity world file -> candidate CRS coords -> Atlas inverse lon/lat -> question CRS coords.
  */
-import { estimateCrs } from '../src/index.ts';
+import { estimateCrs, recommendTransformSetup } from '../src/index.ts';
 import { applyAffine, worldFileFlipY, worldFileToAffine } from './scene-kit.js';
 
 /** Display threshold below which candidate discrimination is considered collapsed. */
 export const COLLAPSE_THRESHOLD = 1.5;
-
-/** Top-1 RMS below this (metres) is treated as exact match (ratio = Infinity). */
-export const EXACT_RMS_EPSILON_METRES = 1e-6;
 
 /** Target screen length (px) for the longest residual arrow among non-top-1 candidates. */
 export const ARROW_FIXED_TARGET_PX = 60;
@@ -58,7 +55,7 @@ function definitionOf(entry, proj4ById) {
 }
 
 /**
- * Computes `rms[compared] / rms[1st]`, skipping leading entries that share 1st's `proj4` definition.
+ * Computes `score[compared] / score[1st]`, skipping leading entries that share 1st's `proj4` definition.
  */
 export function discriminationOf(ranked, proj4ById) {
   if (!Array.isArray(ranked) || ranked.length < 2) {
@@ -92,12 +89,20 @@ export function discriminationOf(ranked, proj4ById) {
   }
 
   const top2Rms = compared.rmsMeters;
-  const ratio = top1Rms < EXACT_RMS_EPSILON_METRES ? Infinity : top2Rms / top1Rms;
+  const top1Score = ranked[0].score;
+  const comparedScore = compared.score;
+  const ratio =
+    typeof top1Score !== 'number' || !Number.isFinite(top1Score) ||
+    typeof comparedScore !== 'number' || !Number.isFinite(comparedScore)
+      ? null
+      : top1Score === 0
+        ? Infinity
+        : comparedScore / top1Score;
   return {
     ratio,
     top1Rms,
     top2Rms,
-    collapsed: ratio < COLLAPSE_THRESHOLD,
+    collapsed: ratio === null ? null : ratio < COLLAPSE_THRESHOLD,
     against: identityOf(compared) ?? null,
   };
 }
@@ -456,6 +461,7 @@ export async function runScene({
       top1HasQuestion,
       collapsed,
     },
+    recommendation: recommendTransformSetup(result),
     effectivePixels,
     questionCrsId,
   };

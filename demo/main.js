@@ -98,6 +98,7 @@ export function initDemo(config = {}) {
     gcpCount: $('gcp-count'),
     resultCount: $('result-count'),
     discrimination: $('discrimination'),
+    transformRecommendation: $('transform-recommendation'),
     rankedBody: $('ranked-body'),
     untransformable: $('untransformable'),
     daedalusLink: $('daedalus-link'),
@@ -261,7 +262,7 @@ export function initDemo(config = {}) {
           make(
             'span',
             'teiresias-discrimination-note',
-            `GCP の誤差（1 位の RMS ${formatMeasure(top1.rmsMeters)} m）が、候補どうしの差より大きい`,
+          `地上の距離で比べた候補どうしの score 差より、GCP の誤差（1 位 RMS ${formatMeasure(top1.rmsMeters)} m）が大きい`,
           ),
         );
       }
@@ -274,7 +275,7 @@ export function initDemo(config = {}) {
       make(
         'span',
         'teiresias-discrimination-main',
-        `${prefix}: ${ratioBadge}（相手 ${d.against} ${formatMeasure(d.top2Rms)} m / 1 位 ${formatMeasure(d.top1Rms)} m）`,
+        `${prefix} score 比: ${ratioBadge}（相手 ${d.against} / 1 位 ${top1.id}。候補座標での RMS は ${formatMeasure(d.top1Rms)} m / ${formatMeasure(d.top2Rms)} m）`,
       ),
     );
     if (d.collapsed) {
@@ -282,11 +283,30 @@ export function initDemo(config = {}) {
         make(
           'span',
           'teiresias-discrimination-note',
-          `GCP の誤差（1 位の RMS ${formatMeasure(d.top1Rms)} m）が、候補どうしの差より大きい`,
+          `地上の距離で比べた候補どうしの score 差より、GCP の誤差（1 位 RMS ${formatMeasure(d.top1Rms)} m）が大きい`,
         ),
       );
     }
     node.classList.toggle('teiresias-discrimination-collapsed', Boolean(d.collapsed));
+  }
+
+  function renderTransformRecommendation() {
+    const node = el.transformRecommendation;
+    if (!node) return;
+    clear(node);
+    const recommendation = state.result?.recommendation;
+    if (!recommendation || recommendation.reason === 'unavailable') {
+      setText(node, '変換の形: 推奨なし（推定結果を利用できません）');
+      return;
+    }
+    const labels = {
+      worldFileOnly: 'world file のみ',
+      tinGlobal: '三角網＋大域モデル',
+      tinFan: '三角網＋扇形',
+    };
+    const choices = recommendation.setups.map((setup) => labels[setup]).join(' または ');
+    const suffix = recommendation.reason === 'borderline' ? '（境界付近のため候補を併記）' : '';
+    setText(node, `変換の形の推奨: ${choices}${suffix} — score ${formatMeasure(recommendation.score)}`);
   }
 
   function renderRankingTable() {
@@ -532,6 +552,7 @@ export function initDemo(config = {}) {
       }
 
       renderDiscrimination();
+      renderTransformRecommendation();
       renderRankingTable();
       await updateSelectedOverlay(mySeq);
       setText(el.status, '計算完了');

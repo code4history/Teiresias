@@ -400,9 +400,12 @@ describe('デモの DOM 結線（jsdom / stub engine 注入）', () => {
     const chirality = document.getElementById('chirality') as HTMLInputElement;
     const disc = document.getElementById('discrimination') as HTMLElement;
 
-    // 初期状態（yUp: false, normalize）は識別できている（1 位 RMS < 1e-6 m なので ∞）
+    // 初期状態（yUp: false, normalize）は識別できている。浮動小数点残差はゼロでないこともある。
     expect(disc.classList.contains('teiresias-discrimination-collapsed')).toBe(false);
-    expect(disc.textContent).toContain('識別力: ∞');
+    expect(disc.textContent).toContain('識別力 score 比:');
+    const displayedRatio = disc.textContent.match(/識別力 score 比: ([\d,]+(?:\.\d+)?)/)?.[1];
+    expect(Number(displayedRatio?.replaceAll(',', ''))).toBeGreaterThan(1e6);
+    expect(document.getElementById('transform-recommendation')?.textContent).toContain('変換の形の推奨:');
 
     // 正規化を外す（y-down のまま direct-only）→ 反射で潰れ、事実の 1 行が添えられる
     chirality.checked = false;
@@ -413,8 +416,7 @@ describe('デモの DOM 結線（jsdom / stub engine 注入）', () => {
     expect(demo.getState().result.discrimination.collapsed).toBe(true);
     expect(disc.classList.contains('teiresias-discrimination-collapsed')).toBe(true);
     expect(disc.textContent).toContain('識別力 潰れている');
-    expect(disc.textContent).toContain('GCP の誤差（1 位の RMS');
-    expect(disc.textContent).toContain('が、候補どうしの差より大きい');
+    expect(disc.textContent).toContain('地上の距離で比べた候補どうしの score 差より');
 
     // 画素の y を上向きで渡す（yUp: true, direct-only）→ 反射が消えて回復
     yUp.checked = true;
