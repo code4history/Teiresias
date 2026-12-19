@@ -239,39 +239,58 @@ describe('publish and demo packaging', () => {
  * 「静的に妥当な yml を置いた」までしか主張しない。初回実行の観測は CI の側で行う。
  */
 describe('ワークフローの静的検査（CI の検証ではない）', () => {
-  it('Teiresias deploy.yml が master 起動・兄弟 checkout・Pages 配備を満たす', async () => {
+  it('Teiresias deploy.yml が master 起動・npm の版で build・Pages 配備を満たす', async () => {
     const deploy = await readText('.github', 'workflows', 'deploy.yml');
     for (const needle of [
       '- master',
-      'path: Teiresias',
-      'repository: code4history/Daedalus',
-      'repository: code4history/Atlas',
-      'node Teiresias/scripts/select-sibling-ref.mjs code4history/Daedalus code4history/Atlas',
-      'ref: ${{ steps.sibling.outputs.daedalus }}',
-      'ref: ${{ steps.sibling.outputs.atlas }}',
-      'working-directory: Teiresias',
-      'cache-dependency-path',
-      'Teiresias/pnpm-lock.yaml',
-      'Atlas/pnpm-lock.yaml',
-      'Daedalus/pnpm-lock.yaml',
       'pnpm run verify:demo',
       'pnpm run verify:demo-bundle',
-      'path: ./Teiresias/dist-demo',
+      'path: ./dist-demo',
       'cp ci/pnpm-workspace.ci.yaml pnpm-workspace.yaml',
       'pnpm install --frozen-lockfile',
+      'persist-credentials: false',
     ]) {
       expect(deploy).toContain(needle);
     }
-    // Pages の action は 40 桁の SHA で固定し、系列をタグのコメントで残す
-    expect(deploy).toMatch(/actions\/configure-pages@[0-9a-f]{40} # v5\b/);
-    expect(deploy).toMatch(/actions\/upload-pages-artifact@[0-9a-f]{40} # v4\.0\.0\b/);
-    expect(deploy).toMatch(/actions\/deploy-pages@[0-9a-f]{40} # v4\b/);
+    // Atlas と Daedalus は npm の版から取る ∴ 兄弟の checkout は無い（Teiresias#31）
+    expect(deploy).not.toContain('repository: code4history/');
+    expect(deploy).not.toContain('select-sibling-ref.mjs');
+    expect(deploy).not.toContain('path: Teiresias');
+    // Pages の action は 40 桁の SHA で固定し、SHA が指す正確なタグを注記する（Teiresias#33）
+    expect(deploy).toMatch(/actions\/configure-pages@[0-9a-f]{40} # v5\.0\.0$/m);
+    expect(deploy).toMatch(/actions\/upload-pages-artifact@[0-9a-f]{40} # v4\.0\.0$/m);
+    expect(deploy).toMatch(/actions\/deploy-pages@[0-9a-f]{40} # v4\.0\.5$/m);
     // 起動ブランチの取り違え検出
     expect(deploy).not.toContain('- main');
-    // 兄弟の ref は固定せず、select-sibling-ref.mjs が選ぶ
-    expect(deploy).not.toContain('ref: master');
     expect(deploy).not.toContain('coi-serviceworker');
     expect(deploy).not.toContain('Cross-Origin-Opener-Policy');
+  });
+
+  it('Teiresias deploy.yml は build と deploy の job を分け、Pages の権限を deploy の job だけに渡す', async () => {
+    const deploy = await readText('.github', 'workflows', 'deploy.yml');
+    const jobsAt = deploy.indexOf('\njobs:\n');
+    const buildAt = deploy.indexOf('\n  build:\n');
+    const deployAt = deploy.indexOf('\n  deploy:\n');
+    expect(jobsAt).toBeGreaterThan(-1);
+    expect(buildAt).toBeGreaterThan(jobsAt);
+    expect(deployAt).toBeGreaterThan(buildAt);
+    const top = deploy.slice(0, jobsAt);
+    const build = deploy.slice(buildAt, deployAt);
+    const deployJob = deploy.slice(deployAt);
+    // 最上位と build の job は読むだけ
+    expect(top).toMatch(/^permissions:\n  contents: read\n\n/m);
+    expect(build).toMatch(/\n    permissions:\n      contents: read\n    steps:/);
+    expect(build).not.toContain('pages: write');
+    expect(build).not.toContain('id-token: write');
+    expect(build).not.toContain('actions/deploy-pages@');
+    // deploy の job は needs: build・Pages の 2 つの権限・repo のコードを動かさない
+    expect(deployJob).toContain('needs: build');
+    expect(deployJob).toMatch(
+      /\n    permissions:\n      contents: read\n      pages: write\n      id-token: write\n/,
+    );
+    expect(deployJob).toContain('actions/deploy-pages@');
+    expect(deployJob).not.toContain('actions/checkout@');
+    expect(deployJob).not.toContain('run:');
   });
 
   /**
