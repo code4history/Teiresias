@@ -77,12 +77,33 @@ export function loadEngine() {
   return runtimePromise;
 }
 
+/**
+ * The PROJ context of the demo's own inverse transforms, with the network turned off.
+ *
+ * Atlas keeps PROJ off the network by default (its own context is made the same way: create,
+ * turn the network off, read the setting back). This demo calls proj-wasm directly for the inverse
+ * transform, so it does the same; otherwise PROJ could fetch grids from the CDN for a definition
+ * that names one.
+ */
+async function createOfflineContext(pw) {
+  const context = await pw.contextCreate();
+  await pw.projContextSetEnableNetwork({ context, enabled: 0 });
+  if ((await pw.projContextIsNetworkEnabled({ context })) !== 0) {
+    throw new Error('The PROJ context did not turn the network off');
+  }
+  return context;
+}
+
 async function sharedContext(pw) {
   if (!contextPromise) {
-    contextPromise = (async () => {
+    const created = (async () => {
       await loadEngine();
-      return pw.contextCreate();
+      return createOfflineContext(pw);
     })();
+    contextPromise = created;
+    created.catch(() => {
+      if (contextPromise === created) contextPromise = undefined;
+    });
   }
   return contextPromise;
 }
