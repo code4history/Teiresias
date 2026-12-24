@@ -3,7 +3,7 @@
 このプロジェクトの主な変更を記録します。版数は [Semantic Versioning](https://semver.org/) に従います。
 Notable changes to this project are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0-rc.1] - 2026-12-24
 
 ### Changed
 - **1.0.0 と `score` の値が変わります。`ranked` の順も変わりえます。** 適合スコア（`score`）の分子と分母の尺度をそろえました（[#26](https://github.com/code4history/Teiresias/issues/26)）。これまでは分母が地上の距離（m）、分子が候補の CRS の座標での残差で、縮尺係数が 1 から離れた CRS ほどスコアが大きく出ていました（EPSG:3857 は緯度 φ で 1/cos φ 倍。日本では 1.2〜1.4 倍）。今は、GCP のある領域での候補の CRS の縮尺係数 `k` で残差を割り、地上の距離に直してから分母で割ります（`score = (basicRmsMeters / k) / L_geo`）。縮尺係数が 1 に近い候補（平面直角座標系・UTM）のスコアはほぼ変わりません（`k` は `L_geo` と同じ地上の近似〔球〕に対する比で、楕円体との差 0.3% 以内が入ります。実測で盛岡 +0.16%）。EPSG:3857 のスコアは 1/cos φ 倍だけ小さくなり、地図と地上がちょうど相似なら 3857 と平面直角座標系のスコアがほぼ等しくなります。実地図（古地図のデモ 3 枚）の「平面直角座標系 ÷ 3857」は 0.77〜0.83 から 0.998〜1.014 になりました。`ranked[].rmsMeters` と `selected.rmsMeters` は、従来どおり候補の座標での残差です。`ranked` の順は score に従います。
